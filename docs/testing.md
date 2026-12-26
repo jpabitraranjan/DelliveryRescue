@@ -1,0 +1,23 @@
+# Verification
+
+The 300 supplied conversations were used during development, including to improve the handling of mixed-language opt-outs and off-topic questions mentioning today. These are regression results. No hidden accuracy estimate is implied.
+
+Run the test suite and the replay command in the README. Replay fixes the clock to Monday, 21 December 2026 IST so offsets of one and two days are valid. It feeds raw customer turns to the same agent with an in-memory writer and simulated pincode service. It compares the resulting action, write count, address fields, rejection of invalid PINs, slot and date. It checks the number of reminders and the escalation. It does not score fluency, test every paraphrase or measure successful deliveries.
+
+| Category | Matches / examples |
+| --- | --- |
+| Schedule | 97 / 97 |
+| Address | 55 / 55 |
+| Prepaid | 31 / 31 |
+| Return | 26 / 26 |
+| No reply | 21 / 21 |
+| Close politely | 20 / 20 |
+| Redirect | 18 / 18 |
+| Decline unauthorised offer | 17 / 17 |
+| Opt out | 15 / 15 |
+
+The HTTP service tests use SQLite and controlled transport errors. For live smoke tests, create fresh sandbox NDRs, pass the returned AWB and tenant key to the evaluation API, send the request and a separate confirmation, then GET the shipment to check the event timeline. Test STOP last because sandbox records can reuse a phone. Never commit datasets or keys.
+
+## Access and multilingual regression checks
+
+The role tests exercise missing credentials, forged role declarations, invalid order codes, cross-order reads, staff impersonation, concurrent ownership rules, grant revocation, logout, tenant selection, private sample replays, import validation and duplicate records. Scheduling covers corrections after rejection, native numerals, calendar dates, time windows and Sunday variants across English, Hinglish, Hindi and Tamil. These cases were used in development. They do not establish accuracy on unseen speech, absence of vulnerabilities or a production SLA.

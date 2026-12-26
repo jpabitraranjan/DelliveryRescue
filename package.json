@@ -1,0 +1,6 @@
+{
+ "name":"rescue-desk","type":"module","private":true,"engines":{"node":">=24"},
+ "scripts":{"start":"node --env-file-if-exists=.env server.mjs","test":"node --test tests/*.test.mjs","build":"esbuild app/main.jsx --bundle --jsx=automatic --minify --outfile=public/app.js --legal-comments=linked"},
+ "dependencies":{"lucide-react":"1.31.0","react":"19.2.6","react-dom":"19.2.6"},
+ "devDependencies":{"esbuild":"0.27.3"}
+}

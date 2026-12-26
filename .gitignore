@@ -1,0 +1,7 @@
+.env
+.local-key
+*.sqlite*
+*.jsonl
+node_modules
+.DS_Store
+.admin-code
