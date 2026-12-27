@@ -8,6 +8,10 @@ For a quick demo, use Admin → Demo people in two tabs. Pick Nitin and Anil to 
 4. Revoke the customer grant in the admin tab. Confirm its session can no longer fetch orders. Demonstrate importing an extracted JSONL file, check its count and issue a separate grant scoped to that dataset.
 5. Use TMS sandbox for real sandbox writes. Historical pilot and upload actions stay local. Check the shipment timeline independently.
 
+## Voice demo
+
+Open Admin → AI & voice, select a language, choose Try incoming call and answer it. This browser exercise costs no phone credits. See [the pilot guide](voice-and-model.md) for a real phone test.
+
 ## Wrong booking role-play
 
 “I’m sorry we scheduled the wrong slot. I’ll take the case out of automation, confirm the last accepted instruction with dispatch and tell the customer once we know what can still change. I’ll check the original wording, timezone, confirmation, action ID and TMS timeline. If the run is already locked, I’ll involve the courier lead. We’ll audit similar cases, add a regression test and keep the affected flow paused until it passes.”

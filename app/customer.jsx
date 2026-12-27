@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { Boxes, SendHorizontal, CheckCheck } from "lucide-react";
+import { Incoming } from "./channels";
 export default function Customer({ api, id }) {
   const [data, set] = useState(null),
     [msg, type] = useState(""),
@@ -9,14 +10,14 @@ export default function Customer({ api, id }) {
   const log = useRef(null),
     pending = useRef(false),
     seq = useRef(0);
-  async function load(text, language) {
+  async function load(text, language, voice) {
     if (pending.current) return;
-    pending.current = !!(text || language);
+    pending.current = !!(text || language || voice);
     const n = ++seq.current;
     try {
       let d = await api(
         "orders/" + id + "/chat",
-        language ? { language } : text ? { text } : undefined,
+        voice ? { voice } : language ? { language } : text ? { text } : undefined,
       );
       if (seq.current !== n) return;
       set(d);
@@ -89,6 +90,8 @@ export default function Customer({ api, id }) {
           </select>
         )}
       </div>
+      {data?.state === "Waiting" && <Incoming key={id} lang={data.lang}
+        ringing={data.ringing} respond={(voice)=>load(null,null,voice)}/>}
       {data &&
         !["Opted out", "Human", "Closed", "Resolved"].includes(data.state) && (
           <div className="assist">

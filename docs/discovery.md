@@ -12,7 +12,7 @@ Poll all open pages, deduplicate using tenant and NDR ID and create a chat immed
 
 Use IST and today through day three, excluding Sundays. Ask for a new slot when invalid. Accept a named building or house number with locality, landmark and serviceable six-digit PIN. Retain the existing city. Flag cancellations for support immediately and require separate confirmation before RTO. Escalate a new city, unclear scope, post-booking cancellations and conflicting instructions. STOP immediately suppresses outreach and records opt-out with one acknowledgement. A rude message alone never triggers a return. No refund, discount or free-shipping promises.
 
-Assume one reminder after 30 minutes of silence, then escalation 60 minutes later. Validate those intervals and the return cutoff with operations. No live carrier messaging, voice outreach, collection of payments, cross-city rerouting or automated reversal of a wrong booking. The pilot uses web chat and sandbox records.
+After silence, send a chat reminder at 30 minutes, offer a voice reminder at 60 and escalate at 90. Validate timing with ops. Phone calls are limited to one consented test number. Exclude bulk calling, payment collection, cross-city rerouting and automated booking reversals.
 
 ## Measurement and risks
 

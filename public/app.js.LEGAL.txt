@@ -74,6 +74,7 @@ lucide-react/dist/esm/icons/chevron-down.mjs:
 lucide-react/dist/esm/icons/chevron-left.mjs:
 lucide-react/dist/esm/icons/chevron-right.mjs:
 lucide-react/dist/esm/icons/circle-alert.mjs:
+lucide-react/dist/esm/icons/circle-stop.mjs:
 lucide-react/dist/esm/icons/clock-3.mjs:
 lucide-react/dist/esm/icons/copy.mjs:
 lucide-react/dist/esm/icons/headphones.mjs:
@@ -85,6 +86,8 @@ lucide-react/dist/esm/icons/map-pin.mjs:
 lucide-react/dist/esm/icons/messages-square.mjs:
 lucide-react/dist/esm/icons/package.mjs:
 lucide-react/dist/esm/icons/panel-right.mjs:
+lucide-react/dist/esm/icons/phone-call.mjs:
+lucide-react/dist/esm/icons/phone-off.mjs:
 lucide-react/dist/esm/icons/refresh-cw.mjs:
 lucide-react/dist/esm/icons/rotate-ccw-clock.mjs:
 lucide-react/dist/esm/icons/search.mjs:
@@ -94,6 +97,7 @@ lucide-react/dist/esm/icons/sliders-horizontal.mjs:
 lucide-react/dist/esm/icons/truck.mjs:
 lucide-react/dist/esm/icons/upload.mjs:
 lucide-react/dist/esm/icons/user-round.mjs:
+lucide-react/dist/esm/icons/volume-2.mjs:
 lucide-react/dist/esm/icons/x.mjs:
 lucide-react/dist/esm/lucide-react.mjs:
   /**

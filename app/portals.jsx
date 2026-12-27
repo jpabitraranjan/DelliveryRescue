@@ -20,6 +20,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Dashboard, Profiles, Dispatch, names, Brands } from "./operations";
+import { Channels } from "./channels";
 import Customer from "./customer";
 const roles = {
   order: "Find order",
@@ -463,6 +464,7 @@ function Admin({ api, exit, launch, initialTab }) {
             "Overview",
             "Dispatch",
             "Brands",
+            "AI & voice",
             "Demo people",
             "Data & access",
           ].map((t) => (
@@ -485,6 +487,8 @@ function Admin({ api, exit, launch, initialTab }) {
           <Dashboard call={call} key={mode} />
         ) : tab === "Dispatch" ? (
           <Dispatch call={call} key={mode} />
+        ) : tab === "AI & voice" ? (
+          <Channels key={mode} call={call} mode={mode} />
         ) : tab === "Brands" ? (
           <Brands key={mode} call={call} />
         ) : tab === "Demo people" ? (

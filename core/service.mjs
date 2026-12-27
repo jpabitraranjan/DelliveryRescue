@@ -1,3 +1,5 @@
+import { incoming, contactId } from "./voice.mjs";
+import { channels, outreach } from "./outreach.mjs";
 import { fallback } from "./fallback.mjs";
 import { financialRequest } from "./intent.mjs";
 import { workload } from "./cost.mjs";
@@ -10,7 +12,6 @@ import {
   valid,
   turn,
   complete,
-  tick,
   stop,
   add,
   reasons,
@@ -224,6 +225,7 @@ async function handle(req, env) {
     return stored ? JSON.parse(stored) : policy(brand);
   }
   const maskChat = (c) => ({
+    ringing: incoming(c),
     languages: rules.languages,
     allowSlots: rules.actions.includes("reattempt"),
     state: c.state,
@@ -335,6 +337,7 @@ async function handle(req, env) {
     }
     return orders;
   }
+  if (admin && path==="admin/channels") return channels(env,flag,mode,post,body);
   if (admin) {
     await people();
     if (path === "admin/profile" && post) {
@@ -642,8 +645,9 @@ async function handle(req, env) {
         t === "eval" ? e.awb : e.customer.phone || e.awb,
       ].join("|"),
     );
+    if (t === "live") c.contactId = await contactId(env,e.customer.phone);
     if (t === "eval") c.key = key;
-    if (await flag(c.phoneHash)) {
+    if (await flag(c.phoneHash) || (c.contactId && await flag(c.contactId))) {
       c.events = c.events.slice(0, 1);
       c.state = "Opted out";
       c.due = null;
@@ -727,6 +731,9 @@ async function handle(req, env) {
     await (await insert(c, mode)).run();
     return response({ awb: c.awb });
   }
+  const suppressed = async c => (c.phoneHash && await flag(c.phoneHash)) ||
+    (c.contactId && await flag(c.contactId));
+  const sweep = outreach(env,{save,get,flag,suppressed});
   if ((staff || admin || system) && path === "tick" && post) {
     const due = (
       await sql(
@@ -739,11 +746,7 @@ async function handle(req, env) {
     for (let row of due) {
       let c = await load(row);
       if (staff && !speaks(c)) continue;
-      if (c.phoneHash && (await flag(c.phoneHash))) {
-        c.state = "Opted out";
-        c.due = null;
-      } else tick(c);
-      await save(c);
+      await sweep(c,row.tenant);
     }
     return response({ checked: due.length });
   }
@@ -756,7 +759,7 @@ async function handle(req, env) {
   if (
     customer &&
     post &&
-    (Object.keys(body).length !== 1 || !("text" in body || "language" in body))
+    (Object.keys(body).length !== 1 || !("text" in body || "language" in body || "voice" in body))
   )
     return deny();
   if (
@@ -778,7 +781,12 @@ async function handle(req, env) {
   if (!c) return fail(404, "Conversation unavailable");
   const rules = await rulesFor(c.brand);
   if (staff && !speaks(c)) return deny();
-  if (!post) return response(customer ? maskChat(c) : masked(c));
+  if (!post) {
+    // A customer read never initiates a telephone call.
+    if (customer && mode!=="live" && c.due && c.due<=Date.now()) await sweep(c,mode);
+    if (customer && (await suppressed(c))) return response(maskChat({...c,state:"Opted out"}));
+    return response(customer ? maskChat(c) : masked(c));
+  }
 
   if (staff && body.action !== "take" && c.assignee !== user.id) return deny();
 
@@ -817,7 +825,7 @@ async function handle(req, env) {
       return [];
     }
   };
-  const opted = async () => c.phoneHash && (await flag(c.phoneHash));
+  const opted = async () => suppressed(c);
   if (c.state === "Opted out" || (await opted())) {
     if (!staff && c.job?.act === "opt_out") {
       await client.write(c.awb, c.job);
@@ -850,6 +858,14 @@ async function handle(req, env) {
     c.state === "Human" && c.assignee && (customer || evaluation)
       ? (await grants()).find((g) => g.id === c.assignee)?.languages || []
       : [];
+  if (customer && "voice" in body) {
+    if (!incoming(c) || !["answered","declined"].includes(body.voice))
+      return fail(409,"Voice reminder is no longer active");
+    c.voice.status=body.voice;
+    add(c,"event","In-app voice reminder · "+body.voice);
+    await save(c);
+    return response(maskChat(c));
+  }
   if (customer && "language" in body) {
     if (c.job || closed(c)) return fail(409, "Chat unavailable");
     let lang = body.language;
@@ -956,7 +972,11 @@ async function handle(req, env) {
       }
       return fail(409, "Previous write needs review");
     }
-    if (stop(text) && c.phoneHash) await set(c.phoneHash, "1");
+    if (stop(text)) {
+      if (c.phoneHash) await set(c.phoneHash, "1");
+      if (c.contactId) await set(c.contactId, "1");
+    }
+    if (c.voice?.status==="ringing") c.voice.status="replied";
     await turn(c, text, {
       classify: fallback(env),
       rules,

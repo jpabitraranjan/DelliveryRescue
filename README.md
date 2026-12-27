@@ -1,4 +1,4 @@
-# Rescue Desk v5
+# Rescue Desk v6
 
 The application separates order access, customer accounts, support work and administration. All roles are checked by the API on every request. The hosted edition uses React, Vinext and D1. The standalone edition includes the compiled browser bundle, Node.js server and SQLite adapter. Both share the same application service and agent.
 
@@ -38,7 +38,7 @@ For standalone API use, POST /api/login with kind admin and code equal to ADMIN_
 
 Set a persistent DATA_SECRET, independent ADMIN_TOKEN (use at least 32 random bytes each), TMS_KEY and ENABLE_EVAL=1 for judging. Use AUTO_POLL=1 on the standalone server for background synchronization every five minutes. With local defaults keep the generated .local-key together with desk.sqlite. Changing the data secret without migration makes existing encrypted records unreadable. When using Docker mount a persistent writable volume at /data, terminate TLS upstream and keep logs free of tokens and request bodies.
 
-[Sandbox](https://d2fx6o52qv8n2b.cloudfront.net) and [pilot ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip). Use a dedicated tenant and keep its key private. In admin select TMS sandbox and Sync TMS to poll the feed. The server reads up to three pages per request and atomically saves each page with its tenant cursor. The UI and standalone poller follow the returned next page until the feed ends. Private Sites reminder processing needs the support inbox open. The standalone process sweeps deadlines every 30 seconds even without a connected operator.
+[Sandbox](https://d2fx6o52qv8n2b.cloudfront.net) and [pilot ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip). Use a dedicated tenant and keep its key private. In admin select TMS sandbox and Sync TMS to poll the feed. The server reads up to three pages per request and atomically saves each page with its tenant cursor. The UI and standalone poller follow the returned next page until the feed ends. Keep the support inbox or the TMS sandbox AI & voice tab open for live reminders on the private site. The standalone process sweeps deadlines every 30 seconds even without a connected operator.
 
 For automated judging, POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{id}/messages with text. Send JSON without role credentials. The evaluation namespace cannot open console cases. Keep the flag off when outside judging. Evaluation is scoped to tenant and shipment because the sandbox reuses phones. Live opt-out suppression is keyed by tenant and customer phone. Each tenant has a shared SQL rate reservation, bounded retry with backoff and a persistent idempotency key per action. Uncertain writes are reconciled by reading shipment state. To retry a live unverified job after review, an administrator can POST /api/admin/retry?mode=live with id. Never create a second booking to resolve an unknown response.
 
@@ -48,9 +48,11 @@ As an administrator, choose a dataset and open Brands. Save the tone, permitted 
 
 ## Optional classifier
 
-Local parsing runs first. For unmatched requests only, configure all three server variables to opt in to external inference. Set `LLM_API_KEY`, `LLM_MODEL` and `LLM_ENDPOINT` (the full HTTPS Chat Completions URL). The provider must support JSON mode and return JSON text in `choices[0].message.content`. Provider charges may apply. Leave the variables unset for the offline demo.
+Open **Admin → AI & voice** to preview an incoming call. See the [15-day pilot guide](docs/voice-and-model.md) for the Qwen3 1.7B local setup, the Groq free-tier preset and optional Exotel phone calls.
 
-The classifier sees a language code and only known words from the latest message. It masks unknown words, numbers, links and emails, and receives no shipment record or chat history. Masking can remove useful context. The model may suggest a supported intent, a relative day and a delivery window. It cannot send customer replies, authorize a write or replace confirmation. Invalid responses and network failures fall back to local handling. Each request has a three-second timeout, with at most three attempts per conversation.
+Local parsing runs first. For a custom provider, configure three server variables. Set `LLM_API_KEY`, `LLM_MODEL` and `LLM_ENDPOINT` (the full HTTPS Chat Completions URL). The provider must support JSON mode and return JSON text in `choices[0].message.content`. Provider charges may apply. Leave the variables unset for the offline demo.
+
+The classifier sees a language code and only known words from the latest message. It masks unknown words, numbers, links and emails, and receives no shipment record or chat history. Masking can remove useful context. The model may suggest a supported intent, a relative day and a delivery window. It cannot send customer replies, authorize a write or replace confirmation. Invalid responses and network failures fall back to local handling. The timeout is three seconds for custom providers, 5.5 seconds for Groq and ten seconds for Ollama. Each conversation gets at most three attempts.
 
 ## Cost model
 
@@ -60,8 +62,8 @@ Pilot replay estimates ₹330.15 for 183 confirmed recovery actions, or ₹1.80 
 
 ## Tests and scope
 
-Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. By default all inference stays local. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. There is no outbound voice gateway.
+Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. By default all inference stays local. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. The phone gateway stays off until configured. The pilot replay and cost model exclude telephone calls.
 
 ## Release archive and Git checkout
 
-The release ZIP contains built browser files and starts offline on Node 24. Generated bundles are ignored by Git. For a fresh Git clone, run `npm ci && npm run build` before `npm start`. The Docker build runs the build and regression suite in its first stage. The small server-only fixture in fixtures/pilot.json.gz retains the projected records and sample labels as JSON. No package install is required to run the evaluation or backend tests.
+The release ZIP contains built browser files and starts offline on Node 24. Generated bundles are ignored by Git. For a fresh Git clone, run `npm ci && npm run build` before `npm start`. The Docker build runs the build and regression suite in its first stage. The server-only fixture in fixtures/pilot.json.gz retains the projected records and sample labels as JSON. No package install is required to run the evaluation or backend tests.

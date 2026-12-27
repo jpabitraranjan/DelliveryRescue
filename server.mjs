@@ -1,3 +1,4 @@
+import { channelSettings } from "./core/voice.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { database } from "./core/sqlite.mjs";
@@ -25,6 +26,8 @@ const env = {
   ENABLE_EVAL: process.env.ENABLE_EVAL,
   AUTO_POLL: process.env.AUTO_POLL,
   TMS_KEY: process.env.TMS_KEY,
+  ...channelSettings(process.env),
+  LOCAL_RUNTIME: true,
   LLM_API_KEY: process.env.LLM_API_KEY,
   LLM_ENDPOINT: process.env.LLM_ENDPOINT,
   LLM_MODEL: process.env.LLM_MODEL,

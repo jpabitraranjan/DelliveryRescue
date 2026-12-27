@@ -27,3 +27,7 @@ The role tests exercise missing credentials, forged role declarations, invalid o
 ## Additional regression checks
 
 Run `node --test tests/review.test.mjs` for address and landmark collection, conflicting dates, payment declines with a new date, Tamil and Hinglish corrections, financial requests, normalized write reconciliation, and brand permissions. The model tests use a simulated endpoint. They check masking, validation, failure handling and confirmation without paid requests. Pilot replay measures outcomes on the supplied examples only. It does not measure generalization to hidden cases or real delivery success.
+
+## Model and call tests
+
+Run `node --test tests/channels.test.mjs`. The suite uses in-memory SQLite, a controlled clock, simulated Exotel, TMS, Groq and Ollama responses, and the actual service routes. It checks opt-out, concurrency, response loss, the 15-day window, the daily limit, permissions, contact mismatch, in-app answer and handoff. It does not verify live carrier delivery, installed speech voices or real-model accuracy.

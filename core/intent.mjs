@@ -17,13 +17,13 @@ export function stop(input) {
     )
       return false;
     if (
-      /\b(?:unsubscribe|opt[ -]?out)\b|\b(?:dont|do not|never) (?:ever )?(?:send (?:me )?(?:any |more )?(?:texts?|messages?|sms|updates)|(?:text|message|contact|notify|ping|whatsapp) me)\b|\b(?:no more|dont want|do not want|dont send|do not send|please stop sending) (?:me )?(?:any |more |these |any more )*(?:whatsapp )?(?:texts?|messages?|sms|notifications?|updates?)\b/.test(
+      /\b(?:unsubscribe|opt[ -]?out)\b|\b(?:dont|do not|never) (?:ever )?(?:send (?:me )?(?:any |more )?(?:texts?|messages?|sms|updates)|(?:text|message|contact|notify|ping|whatsapp|call) me)\b|\b(?:no more|dont want|do not want|dont send|do not send|please stop sending) (?:me )?(?:any |more |these |any more )*(?:whatsapp )?(?:texts?|messages?|sms|notifications?|updates?)\b/.test(
         q,
       )
     )
       return true;
     if (
-      /\b(?:msgs?|messages?|sms|text|whatsapp|updates?) (?:bhejna |karna |aana )?(?:band (?:kar|kr)|mat (?:karo|bhej))|(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|व्हाट्सएप).{0,24}(?:बंद|मत भेज|नहीं चाहिए|न भेज)|(?:செய்தி|மெசேஜ்|தகவல்|எஸ்எம்எஸ்).{0,30}(?:நிறுத்த|வேண்டாம்|அனுப்பாத)|^(?:நிறுத்து|बंद करें)$|(?:msg|message|sms) (?:anuppa |anupa )?(?:vendam|venam|anupatha)/.test(
+      /\b(?:msgs?|messages?|sms|text|whatsapp|updates?) (?:bhejna |karna |aana )?(?:band (?:kar|kr)|mat (?:karo|bhej))|(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|व्हाट्सएप).{0,24}(?:बंद|मत भेज|नहीं चाहिए|न भेज)|(?:செய்தி|மெசேஜ்|தகவல்|எஸ்எம்எஸ்).{0,30}(?:நிறுத்த|வேண்டாம்|அனுப்பாத)|^(?:நிறுத்து|बंद करें|स्टॉप|स्टाप|ஸ்டாப்)$|(?:msg|message|sms) (?:anuppa |anupa )?(?:vendam|venam|anupatha)/.test(
         q,
       )
     )
