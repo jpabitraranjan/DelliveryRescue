@@ -1,12 +1,23 @@
-# A 15-day pilot
+# Browser voice and optional models
 
-## Run the free demo
+## No paid services required
 
-Use Admin → AI & voice. Select English, Hindi, Hinglish or Tamil and choose **Try incoming call**. Answer to play the script or decline. The preview stays on the page. Speech depends on the voices installed in the browser and operating system. Devices without a matching voice display the script. No shipment details go into speech synthesis. The browser may use an online speech service for this generic script.
+The default app uses its delivery rules and local intent classifier. Browser speech works independently of model settings. Keep `LLM_PROVIDER=off` for a pilot with no external model charges. No telephone gateway, phone number or voice API key is needed. Any hosting costs remain separate.
 
-For customer chats, the first unanswered message triggers one chat reminder after 30 minutes. After another 30 minutes, the server offers an in-app call for two minutes or attempts one approved phone call. The in-app prompt requires an open chat and a tap to hear audio. After another 30 minutes of silence, support takes over the queue. Answering the reminder alone never counts as a rescue. The reminder directs customers back to chat for verified scheduling and STOP. A reminder uses a fixed script and does not capture a spoken response.
+## Customer flow
 
-The standalone Node process sweeps every 30 seconds, including when the browser is closed. On the private hosted version leave the relevant support inbox or Admin → TMS sandbox → AI & voice open and active for live reminders. Background browser timers can be throttled. Use an always-running standalone process for unattended testing. A delayed sweep can shift these intervals. No scheduled phone calls run for historical data, demo orders, uploads or evaluation traffic.
+1. Open the authorized delivery chat over HTTPS or localhost. Choose English, Hinglish, Hindi or Tamil. English uses en-IN, Hindi and Hinglish use hi-IN and Tamil uses ta-IN. Mixed-language accuracy varies by device.
+2. Tap the microphone and choose **Speak**. Recognition stops after one final result or 20 seconds. Review and edit the draft, then tap Send. A spoken “yes” also needs Send. The normal server confirmation, TMS checks and STOP rules apply to the submitted text.
+3. **Read reply** narrates the latest response. **Read new replies aloud** is optional. Private chat text is read only through a matching voice that the browser marks as local. When no matching voice is available the app keeps the text visible.
+4. Close the panel to stop playback and listening. Typing remains available if the device lacks speech features.
+
+The app requests on-device speech recognition first. This depends on browser support and installed language packs. If that fails, the customer can type or explicitly allow browser-managed recognition and try again. With that permission the browser may send audio to its speech provider. The app never posts raw audio to Rescue Desk, stores recordings or opens the microphone when a reminder arrives. Use synthetic demo data and avoid speaking personal or payment details into an online recognizer. See [Web Speech API behavior](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API).
+
+## Reminder schedule
+
+After 30 minutes of silence, send one reminder in chat. After a further 30 minutes, offer a two-minute in-app voice reminder. After another 30 minutes of silence, queue the case for support. The fixed greeting contains no order data. It can be read by the browser’s default speech service. The admin preview is under AI & voice. Answering or declining the greeting never reschedules or returns an order.
+
+The standalone Node server checks deadlines every 30 seconds. On the private hosted edition a customer opening the chat or the active support inbox can advance deadlines. Background browser timers may be throttled. Use the standalone process for unattended testing. The prompt requires an open chat and cannot reach a closed browser or ring a mobile number. Evaluation requests do not trigger voice prompts.
 
 ## Free local model on a Mac
 
@@ -21,15 +32,3 @@ The Ollama adapter uses the [local chat API](https://docs.ollama.com/api/chat) w
 On the server, set `LLM_PROVIDER=groq` and `GROQ_API_KEY` from [Groq Console](https://console.groq.com/keys). Use a free-plan project without paid upgrades for a zero-spend pilot. The preset uses GPT-OSS 20B with [strict structured output](https://console.groq.com/docs/structured-outputs). The shared database reserves up to eight requests per UTC minute and 90 per UTC day, below the [published free request limits](https://console.groq.com/docs/rate-limits) checked on 27 December 2026. Token limits and account quotas still apply. Timeouts, invalid outputs and quota errors return to the deterministic flow. No paid fallback runs. Configure one provider at a time. Set `LLM_PROVIDER=off` to disable all model calls.
 
 Only unrecognized turns are eligible. Each conversation gets up to three attempts. The provider receives a vocabulary-filtered version of the current message and a language code. This can discard useful words. Model suggestions cannot confirm a booking, change an address, speak to the customer or write directly to the TMS.
-
-## Calling one verified Indian phone
-
-Exotel [advertises a seven-day trial with 500 credits](https://exotel.com/pricing/business-phone-system/). Check [account verification](https://support.exotel.com/support/solutions/articles/3000019921) and trial restrictions before testing. A full 15 days of carrier calls may require a paid plan. The app does not purchase numbers or upgrade accounts. For a free demo leave telephone calling disabled or activate only during a valid trial. Keep the configured pilot device under your control. The software trusts your attestation of consent and cannot verify it with a carrier.
-
-1. Create a [call flow](https://developer.exotel.com/docs/voice-v1/api-reference/connect-to-flow) per language in Exotel App Bazaar. Use the same generic script shown in the admin preview in a greeting applet, followed by hangup. Disable recording. No public webhook is needed. Copy each app ID and the assigned ExoPhone from the dashboard.
-2. Enter the server settings from .env.example. Use `EXOTEL_REGION=in` for Mumbai or `sg` for Singapore as indicated by [your account](https://developer.exotel.com/docs/getting-started/quickstart-first-call). Check the flow URL in App Bazaar before enabling live calls. The [Connect to Flow API](https://developer.exotel.com/docs/voice-v1/api-reference/connect-to-flow) shows `my.exotel.com` as the flow host. Set `EXOTEL_FLOW_HOST=my.in.exotel.com` only if your dashboard shows that hostname. The API region is configured independently. Set `VOICE_CONSENTED_TO` to the single verified, explicitly opted-in test device in +91 format. Set at least one numeric flow ID. Leave unconfigured languages blank. Set `VOICE_START_UTC` once using the output of `date -u +%Y-%m-%dT%H:%M:%SZ`. Keep that exact date across restarts.
-3. Set `VOICE_ENABLED=1` and restart. In Admin → TMS sandbox → AI & voice select a configured language. **Place test call** requires a separate confirmation and consumes the same daily allowance as an automatic call. Never put keys or phone numbers into chat, source code or client variables.
-4. For automatic calls, set TMS_KEY and sync a new open NDR whose phone matches the approved mobile. The server stores a keyed-by-secret contact digest for new live records. Synthetic numbers will not match. It rechecks the open NDR, account, contact, reply state and suppression before placing a call. Use the explicit test for a sandbox without a matching record. Inspect the shipment timeline for submission and, if still unanswered at handoff, [terminal status](https://developer.exotel.com/docs/voice-v1/api-reference/call-details).
-5. Set `VOICE_ENABLED=0` to disable phone calls immediately on restart. New calls stop automatically 15 × 24 hours after the configured UTC start. This timer governs phone dispatch only. It does not cancel subscriptions, stop hosting or disable other services.
-
-Safety limits are one attempted call across the installation per IST calendar day, 09:00 to before 19:00 IST, 20 seconds ringing and a 45-second maximum call. Use one persistent database. A failed eligibility check releases the daily reservation before dispatch. Once the provider request starts, rejections and dropped responses consume the reservation. Verify uncertain calls in Exotel and never automatically retry. An existing call cannot be recalled by a subsequent STOP. STOP in chat suppresses future outreach. The pilot has no voice recognition or automated phone-based booking. The cost estimator excludes carrier usage and rental charges.

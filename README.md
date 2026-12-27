@@ -1,6 +1,151 @@
-# Rescue Desk v8
+# Rescue Desk · Dellivery NDR Rescue
 
-The application separates order access, customer accounts, support work and administration. All roles are checked by the API on every request. The hosted edition uses React, Vinext and D1. The standalone edition includes the compiled browser bundle, Node.js server and SQLite adapter. Both share the same application service and agent.
+**Recover failed cash-on-delivery shipments with a multilingual delivery assistant.**
+
+Rescue Desk turns non-delivery reports (NDRs) into customer conversations, confirmed recovery actions and an auditable operations queue. Every ₹150–200 return-to-origin (RTO) avoided is a potential saving. Final delivery must be verified before claiming realized savings.
+
+**Stack** · React · Node.js 24 · SQLite · Docker · optional lightweight LLM · browser speech
+
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Architecture](#architecture) · [AWS deployment](docs/deployment.md) · [Discovery](docs/discovery.md) · [Testing](docs/testing.md)
+
+## Features
+
+| Area | Implementation |
+| --- | --- |
+| Customer experience | WhatsApp-style chat, English, Hindi, Hinglish and Tamil, available-slot queries, explicit confirmation and editable speech dictation |
+| Recovery | Re-attempt scheduling, address and landmark correction, pincode serviceability, prepaid conversion and confirmed RTO |
+| Operations | Role-based access, language-routed inbox, takeover, shipment timeline, cancellation and repeated-human-request flags |
+| Dispatch | Modeled parcel readiness, protected regular stops and age-prioritized spare capacity |
+| TMS reliability | Paginated sync, tenant-scoped rate limiting, backoff, durable idempotency and dropped-write reconciliation |
+| Safety | Encrypted case data, prompt masking, STOP suppression, separate role credentials, no refund or discount promises |
+| Analytics | Contacted, resolved, provisional rescue rate, median resolution and editable ₹ cost per rescue |
+| Evaluation | 300-case pilot replay, exact evaluation API, regression tests and anonymous public-endpoint probe |
+
+## Screenshots
+
+Captured from the application's demo UI using synthetic cases and snapshots of the demo API. These are not live production results.
+
+### Support inbox
+
+Language-specific cases, conversations, takeover controls and a timestamped timeline.
+
+![Support inbox with a repeat human request](docs/screenshots/rescue-support-inbox.jpg)
+
+### Administration and analytics
+
+Recovery outcomes, queue health, unit economics and language coverage.
+
+![Admin analytics overview](docs/screenshots/rescue-admin-overview.jpg)
+
+### Customer access and voice chat
+
+Separate customer sign-in with an order ID and private access code, optional account access, and multilingual chat with browser speech controls.
+
+| Customer portal | Voice-enabled chat |
+| --- | --- |
+| ![Customer order sign-in](docs/screenshots/rescue-portal.jpg) | ![Customer chat with voice controls](docs/screenshots/rescue-customer-voice.jpg) |
+
+### Dispatch capacity
+
+Protect existing deliveries while reserving spare stops for eligible rescue orders.
+
+![Dispatch shift and protected capacity board](docs/screenshots/rescue-dispatch.jpg)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    TMS["TMS sandbox"] -->|"Paginated NDR polling"| IN["Ingestion + deduplication"]
+    IN --> AG["Conversation orchestrator"]
+    C["Customer chat + browser speech"] <-->|"Authorized message turns"| AG
+    AG <-->|"Guarded state updates"| DB[("Encrypted case data / SQLite")]
+    AG -->|"Masked intent only"| LLM["Optional lightweight LLM"]
+    LLM -->|"Validated JSON suggestion"| AG
+    AG --> VAL["Confirmation + PIN + slot checks"]
+    VAL --> WB["Durable idempotent write-back"]
+    WB -->|"Retry / reconcile"| TMS
+    WB --> DB
+    DB --> OPS["Support inbox + admin analytics"]
+    OPS -->|"Language-matched takeover"| AG
+```
+
+The optional LLM only classifies intent and suggests structured fields. The deterministic agent owns confirmation, dispatch validation, brand rules and TMS actions. Speech is handled by the browser, with local recognition and voices preferred and text fallback available. There is no paid telephony integration or real phone dialing.
+
+### Conversation lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: NDR acquired
+    Open --> Collect: Customer reply
+    Open --> Reminder: 30 min without reply
+    Reminder --> VoiceInvite: 60 min
+    VoiceInvite --> Handoff: 90 min
+    Reminder --> Collect: Customer reply
+    VoiceInvite --> Collect: Customer reply
+    Collect --> Confirm: Valid proposal
+    Confirm --> Collect: Change or refusal
+    Confirm --> Validate: Explicit yes
+    Validate --> Collect: Invalid or unavailable
+    Validate --> Write: Persist action
+    Write --> Resolved: TMS acknowledged / reconciled
+    Write --> Handoff: Uncertain result
+    Collect --> Handoff: Human request
+    Handoff --> Collect: Resume assistant
+    Open --> OptedOut: STOP
+    Collect --> OptedOut: STOP
+    Confirm --> OptedOut: STOP
+    Reminder --> OptedOut: STOP
+    VoiceInvite --> OptedOut: STOP
+    Handoff --> OptedOut: STOP
+    Resolved --> [*]
+    OptedOut --> [*]
+```
+
+The voice invitation is visible in the customer web chat, not a PSTN call. The separate evaluation namespace bypasses modeled operational capacity but retains confirmation, sandbox validation and idempotency.
+
+### Standalone deployment
+
+```mermaid
+flowchart TD
+    B["Browser / judge"] -->|"HTTPS 443"| C["Caddy TLS proxy"]
+    subgraph AWS["One AWS EC2 instance"]
+        C -->|"Loopback 3000"| N["Rescue Desk Docker container"]
+        N --> V[("Persistent Docker volume / SQLite")]
+        N --> P["Poller + reminder scheduler"]
+    end
+    N <-->|"HTTPS"| T["TMS sandbox"]
+    N -.->|"Optional masked request"| L["Model provider"]
+```
+
+The standalone edition runs continuously on one instance and stores its database in a persistent volume. The private hosted edition uses React, Vinext and D1. The standalone edition is recommended for public judging.
+
+## Quick start
+
+From a fresh Git checkout with Node.js 24 installed:
+
+```sh
+npm ci
+npm run build
+npm test
+npm run eval
+npm start
+```
+
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The server generates a private administrator code on first run if you do not provide one. Use **Staff sign in → Admin** to enter it, then open Demo people. For public judging and a 15-day AWS pilot, follow the [deployment guide](docs/deployment.md).
+
+## Check a downloaded release
+
+Extract the ZIP into an empty directory. Keep the dotfiles. Run these checks from the RescueDesk folder on Node 24.
+
+```sh
+npm run verify
+npm test
+npm run eval
+```
+
+The integrity check covers all release files including the 13 settings in .env.example, the ignore files and the prebuilt frontend. On macOS, `shasum -a 256 -c SHA256SUMS` checks the same manifest. If a file is stale, extract a clean copy. To copy an extracted tree into a repository after reviewing local edits, use `cp -a /path/to/RescueDesk/. /path/to/repo/`. A wildcard can skip dotfiles. Keep your private .env separate and never commit it.
+
+For a fresh Git clone, run `npm ci && npm run build` to regenerate the ignored browser bundles. The checksums are for the untouched release ZIP. Use `npm test && npm run eval` for edited source.
 
 ## Start and sign in
 
@@ -42,13 +187,17 @@ Set a persistent DATA_SECRET, independent ADMIN_TOKEN (use at least 32 random by
 
 For automated judging, POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{id}/messages with text. Send JSON without role credentials. The evaluation namespace cannot open console cases. Keep the flag off when outside judging. Evaluation is scoped to tenant and shipment because the sandbox reuses phones. Live opt-out suppression is keyed by tenant and customer phone. Each tenant has a shared SQL rate reservation, bounded retry with backoff and a persistent idempotency key per action. Uncertain writes are reconciled by reading shipment state. To retry a live unverified job after review, an administrator can POST /api/admin/retry?mode=live with id. Never create a second booking to resolve an unknown response.
 
+## Judge access check
+
+For judging only, set `ENABLE_EVAL=1` on the server. Run `npm run check:public -- https://your-host` from an independent machine after deployment. It uses no cookies, API keys or login credentials. The check requires JSON from GET /api/entry with HTTP 200 and owner false, HTTP 400 for an empty evaluation request, and HTTP 401 for the anonymous admin route. The empty request never contacts the TMS. A successful check covers routing and authentication. Use a fresh sandbox tenant to test real write-backs separately. Use HTTPS with no platform login in front of the judging routes. Keep customer, support and admin role checks enabled.
+
 ## Brand settings
 
 As an administrator, choose a dataset and open Brands. Save the tone, permitted actions and supported languages for each brand. The service checks permissions again before applying a pending action. A conversation that needs an unsupported language or action goes to support. STOP always works. The separate evaluation tenant uses default policies.
 
 ## Optional classifier
 
-Open **Admin → AI & voice** to preview an incoming call. The tracked `.env.example` lists all model and voice settings. Both are off by default. Extract into an empty folder and preserve dotfiles when copying. The template contains 26 settings. See the [15-day pilot guide](docs/voice-and-model.md) for the Qwen3 1.7B local setup, the Groq free-tier preset and optional Exotel phone calls.
+Customers can use the microphone in chat and review each transcript before sending. Enable **Read new replies aloud** to hear responses on devices with a matching local voice. Admin → AI & voice previews the in-app reminder. The app cannot call a mobile number. No telephony account, API key or external model is required. See [the voice guide](docs/voice-and-model.md) for privacy settings, device support and optional models.
 
 Local parsing runs first. For a custom provider, configure three server variables. Set `LLM_API_KEY`, `LLM_MODEL` and `LLM_ENDPOINT` (the full HTTPS Chat Completions URL). The provider must support JSON mode and return JSON text in `choices[0].message.content`. Provider charges may apply. Leave the variables unset for the offline demo.
 
@@ -62,7 +211,7 @@ Pilot replay estimates ₹330.15 for 183 confirmed recovery actions, or ₹1.80 
 
 ## Tests and scope
 
-Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. By default all inference stays local. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. The phone gateway stays off until configured. The pilot replay and cost model exclude telephone calls.
+Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. By default all inference stays local. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. The browser voice feature has no per-minute carrier charge. Hosting and any external model usage have separate costs.
 
 ## Release archive and Git checkout
 

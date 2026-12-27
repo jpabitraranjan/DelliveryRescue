@@ -10,7 +10,7 @@ For a quick demo, use Admin → Demo people in two tabs. Pick Nitin and Anil to 
 
 ## Voice demo
 
-Open Admin → AI & voice, select a language, choose Try incoming call and answer it. This browser exercise costs no phone credits. The Exotel pilot can call one verified device once per IST day during a 15-day window. It plays a one-way reminder. Scheduling and cancellation stay in the authenticated chat. See [the pilot guide](voice-and-model.md) for a real phone test.
+Use Admin → AI & voice → Try incoming reminder to preview the 60-minute step. Answer to hear the reminder when speech synthesis is available. Then open Anaya’s Wakefit chat, select the microphone and say “Tomorrow evening”. Review the transcript, send it and check the proposed time. A separate confirmation is required for a booking. Use synthetic data. This demo runs in the browser and never dials a telephone.
 
 ## Wrong booking role-play
 

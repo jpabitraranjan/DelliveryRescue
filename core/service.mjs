@@ -337,7 +337,7 @@ async function handle(req, env) {
     }
     return orders;
   }
-  if (admin && path==="admin/channels") return channels(env,flag,mode,post,body);
+  if (admin && path==="admin/channels") return channels(env, post);
   if (admin) {
     await people();
     if (path === "admin/profile" && post) {
@@ -733,7 +733,7 @@ async function handle(req, env) {
   }
   const suppressed = async c => (c.phoneHash && await flag(c.phoneHash)) ||
     (c.contactId && await flag(c.contactId));
-  const sweep = outreach(env,{save,get,flag,suppressed});
+  const sweep = outreach({ save, flag, suppressed });
   if ((staff || admin || system) && path === "tick" && post) {
     const due = (
       await sql(
@@ -782,8 +782,15 @@ async function handle(req, env) {
   const rules = await rulesFor(c.brand);
   if (staff && !speaks(c)) return deny();
   if (!post) {
-    // A customer read never initiates a telephone call.
-    if (customer && mode!=="live" && c.due && c.due<=Date.now()) await sweep(c,mode);
+    // An open chat can advance its own timer even with no staff online.
+    if (customer && c.due && c.due <= Date.now()) {
+      try {
+        await sweep(c, mode);
+      } catch (error) {
+        if (error.message !== "conflict") throw error;
+        c = await get(id);
+      }
+    }
     if (customer && (await suppressed(c))) return response(maskChat({...c,state:"Opted out"}));
     return response(customer ? maskChat(c) : masked(c));
   }

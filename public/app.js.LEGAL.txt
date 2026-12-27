@@ -84,6 +84,7 @@ lucide-react/dist/esm/icons/lock-keyhole.mjs:
 lucide-react/dist/esm/icons/log-out.mjs:
 lucide-react/dist/esm/icons/map-pin.mjs:
 lucide-react/dist/esm/icons/messages-square.mjs:
+lucide-react/dist/esm/icons/mic.mjs:
 lucide-react/dist/esm/icons/package.mjs:
 lucide-react/dist/esm/icons/panel-right.mjs:
 lucide-react/dist/esm/icons/phone-call.mjs:
@@ -94,6 +95,7 @@ lucide-react/dist/esm/icons/search.mjs:
 lucide-react/dist/esm/icons/send-horizontal.mjs:
 lucide-react/dist/esm/icons/shield-check.mjs:
 lucide-react/dist/esm/icons/sliders-horizontal.mjs:
+lucide-react/dist/esm/icons/square.mjs:
 lucide-react/dist/esm/icons/truck.mjs:
 lucide-react/dist/esm/icons/upload.mjs:
 lucide-react/dist/esm/icons/user-round.mjs:

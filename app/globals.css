@@ -1746,3 +1746,19 @@ p.danger {
 .callPreview .voiceDemo { margin:6px; }
 .callPreview .voiceInvite { margin-top:12px; border-radius:10px; }
 .callPreview .voiceInvite p { color:white; font-size:14px; margin:4px 0; }
+
+.phone form button { flex-shrink: 0; align-self: center; height: 44px; width: 44px; }
+.phone form .voiceToggle { color: #096551; background: #fff; border: 1px solid #c6ddd5; }
+.phone form .voiceToggle[aria-expanded=true] { background: #12483f; color: white; }
+.voicePanel {
+  background: #fff; color: #164e43; padding: 12px 16px;
+  border-top: 1px solid #d3e3dc; font-size: 13px; line-height: 1.45;
+  max-height: 38%; overflow: auto; flex-shrink: 0;
+}
+.voicePanel > div, .voicePanel label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.voicePanel label { margin-top: 9px; align-items: flex-start; flex-wrap: nowrap; cursor: pointer; }
+.voicePanel label input { flex: none; padding: 0; margin: 3px 0 0; accent-color: #086654; }
+.voicePanel button { min-height: 36px; border-radius: 22px; padding: 8px 11px; gap: 6px; }
+.voicePanel .voiceTalk { background: #086654; color: white; }
+.voicePanel button:last-child { margin-left: auto; }
+.voicePanel [role=status]:not(:empty) { display: block; padding-top: 8px; color: #43536b; }

@@ -28,8 +28,15 @@ The role tests exercise missing credentials, forged role declarations, invalid o
 
 Run `node --test tests/review.test.mjs` for address and landmark collection, conflicting dates, payment declines with a new date, Tamil and Hinglish corrections, financial requests, normalized write reconciliation, and brand permissions. The model tests use a simulated endpoint. They check masking, validation, failure handling and confirmation without paid requests. Pilot replay measures outcomes on the supplied examples only. It does not measure generalization to hidden cases or real delivery success.
 
-## Model and call tests
+## Voice, model and release checks
 
-Run `node --test tests/channels.test.mjs`. The suite uses in-memory SQLite, a controlled clock, simulated Exotel, TMS, Groq and Ollama responses, and the actual service routes. It checks opt-out, concurrency, response loss, the 15-day window, the daily limit, permissions, contact mismatch, in-app answer and handoff. It does not verify live carrier delivery, installed speech voices or real-model accuracy.
+The channel suite uses the actual service, SQLite and a controlled clock to verify reminder timing, access controls, dismissal, STOP and handoff. Browser speech tests simulate local and browser-managed recognition, microphone denial, cancellation, timeouts, supported languages and private narration. They exercise a spoken confirmation with a simulated TMS. They do not measure real microphone accuracy or verify installed voices. Model responses in tests are simulated.
 
-The release checks also cover apostrophes in masked prompts, unavailable delivery windows, mixed payment and address messages, landmarks after a PIN, and slot comparison after a lost receipt. The channel suite reads the tracked .env.example, checks safe defaults, and distinguishes pre-dispatch blocks from requests that reached the network.
+The environment test checks all 13 settings, blank credentials and the bundle ignore rules. The public readiness tests reject sign-in redirects, HTML responses, disabled hooks and anonymous admin access. The release manifest includes dotfiles and regenerated frontend assets. Run npm run verify before modifying an extracted ZIP.
+
+Manual voice check on HTTPS or localhost
+
+1. Enable the microphone controls in a demo customer chat. Check that a recognized sentence appears as editable text with no booking or message sent.
+2. Check that denying microphone access leaves typing available. Browser-managed recognition must require an explicit choice when on-device recognition is unavailable.
+3. Enable narration and send a scheduling request. Review the proposed time. Confirm separately and verify exactly one timeline update. Check that closing the panel stops listening.
+4. Type STOP. Confirm that voice and chat reminders are disabled.

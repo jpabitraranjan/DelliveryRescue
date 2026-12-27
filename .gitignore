@@ -1,8 +1,26 @@
-.env
+.env*
+!.env.example
+.dev.vars*
 .local-key
 *.sqlite*
 *.jsonl
+repomix-output*.xml
 node_modules
 .DS_Store
 .admin-code
-repomix-output.xml
+deployment.md
+
+# Release ZIP includes these assets. Regenerate after cloning.
+public/app.js
+public/app.css
+public/app.js.LEGAL.txt
+
+# Deployment credentials and runtime data
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+data/
+backups/
+*.log

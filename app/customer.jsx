@@ -1,12 +1,15 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Boxes, SendHorizontal, CheckCheck } from "lucide-react";
+import { Boxes, SendHorizontal, CheckCheck, Mic } from "lucide-react";
 import { Incoming } from "./channels";
+import { VoiceControls } from "./voice-controls";
 export default function Customer({ api, id }) {
   const [data, set] = useState(null),
     [msg, type] = useState(""),
     [error, fail] = useState(""),
-    [busy, send] = useState(false);
+    [busy, send] = useState(false),
+    [voiceOpen, toggleVoice] = useState(false),
+    [listening, setListening] = useState(false);
   const log = useRef(null),
     pending = useRef(false),
     seq = useRef(0);
@@ -46,7 +49,7 @@ export default function Customer({ api, id }) {
     "எப்போது வர முடியும்?",
   ][l];
   async function quick(text, language) {
-    if (busy) return;
+    if (busy || listening) return;
     send(true);
     await load(text, language);
     send(false);
@@ -67,7 +70,7 @@ export default function Customer({ api, id }) {
             aria-label="Chat language"
             className="chatlang"
             disabled={
-              busy || ["Resolved", "Closed", "Opted out"].includes(data.state)
+              busy || listening || ["Resolved", "Closed", "Opted out"].includes(data.state)
             }
             value={
               data.languages.includes(data.language) ? data.language : "auto"
@@ -96,7 +99,7 @@ export default function Customer({ api, id }) {
         !["Opted out", "Human", "Closed", "Resolved"].includes(data.state) && (
           <div className="assist">
             {data.allowSlots && data.state !== "Needs help" && (
-              <button disabled={busy} onClick={() => quick(ask)}>
+              <button disabled={busy || listening} onClick={() => quick(ask)}>
                 {
                   [
                     "Check slots",
@@ -109,7 +112,7 @@ export default function Customer({ api, id }) {
             )}
             <button
               className="handoff"
-              disabled={busy}
+              disabled={busy || listening}
               onClick={() =>
                 quick(
                   {
@@ -158,7 +161,7 @@ export default function Customer({ api, id }) {
             ].map((values) => (
               <button
                 key={values[l]}
-                disabled={busy}
+                disabled={busy || listening}
                 onClick={() => quick(values[l])}
               >
                 {values[l]}
@@ -170,7 +173,7 @@ export default function Customer({ api, id }) {
           <section className="choices">
             {data.offers.map((v, i) => (
               <button
-                disabled={busy}
+                disabled={busy || listening}
                 key={v}
                 onClick={() => quick(String(i + 1))}
               >
@@ -180,6 +183,11 @@ export default function Customer({ api, id }) {
           </section>
         )}
       </div>
+      {voiceOpen && data && data.state !== "Opted out" && (
+        <VoiceControls key={data.lang} lang={data.lang} events={data.events}
+          busy={busy} type={type} listening={listening} setListening={setListening}
+          close={() => toggleVoice(false)} />
+      )}
       {error && <div className="error">{error}</div>}
       {data?.state === "Opted out" ? (
         <div className="closed">Opted out</div>
@@ -187,7 +195,7 @@ export default function Customer({ api, id }) {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!busy && msg.trim()) {
+            if (!busy && !listening && msg.trim()) {
               send(true);
               await load(msg);
               send(false);
@@ -199,13 +207,20 @@ export default function Customer({ api, id }) {
             placeholder={
               ["Message", "Message likhein", "संदेश लिखें", "செய்தி"][l]
             }
+            readOnly={listening || busy}
             maxLength={2000}
             value={msg}
             onChange={(e) => type(e.target.value)}
           />
+          <button type="button" className="voiceToggle"
+            aria-label={["Voice controls","Voice se bolein","आवाज़ से लिखें","குரல் உள்ளீடு"][l]}
+            aria-expanded={voiceOpen} disabled={busy || !data}
+            onClick={() => toggleVoice(open => !open)}>
+            <Mic size={20}/>
+          </button>
           <button
             aria-label="Send message"
-            disabled={!msg.trim() || busy || !data}
+            disabled={!msg.trim() || busy || listening || !data}
           >
             <SendHorizontal />
           </button>

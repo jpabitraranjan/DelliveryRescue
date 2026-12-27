@@ -1,6 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
-import { PhoneCall, PhoneOff, Volume2, CircleStop, Headphones, ShieldCheck } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
+import { PhoneCall, PhoneOff, Volume2, CircleStop, Mic, ShieldCheck } from "lucide-react";
+
+import { narrate } from "./speech.mjs";
 
 const voices = {
   en: ["English","en-IN","Hello, this is Dellivery. We missed you. Please open your delivery chat to choose another time or speak with support. To stop reminders, reply STOP.","Delivery reminder","Answer","Decline","Close"],
@@ -12,29 +14,19 @@ const voices = {
 function useSpeech(language) {
   const [,locale,script]=voices[language] || voices.en;
   const [status,set]=useState("");
-  function stop(){
-    window.speechSynthesis?.cancel();
+  const cancel = useRef();
+  function stop() {
+    cancel.current?.();
     set("");
   }
-  useEffect(()=>{
+  useEffect(() => {
     set("");
-    return ()=>window.speechSynthesis?.cancel();
-  },[locale,script]);
-  function play(){
-    const api=window.speechSynthesis;
-    if(!api || !window.SpeechSynthesisUtterance) return set("text");
-    api.cancel();
-    const utterance=new SpeechSynthesisUtterance(script);
-    utterance.lang=locale;
-    const available=api.getVoices();
-    const local=available.find(v=>v.lang===locale) ||
-      available.find(v=>v.lang.startsWith(locale.slice(0,2)));
-    if(local) utterance.voice=local;
-    else if(available.length) return set("text");
-    utterance.onend=()=>set("");
-    utterance.onerror=e=>set(["interrupted","canceled"].includes(e.error)?"":"text");
+    return () => cancel.current?.();
+  }, [locale, script]);
+  function play() {
+    stop();
     set("playing");
-    api.speak(utterance);
+    cancel.current = narrate(window, language, script, set, true);
   }
   return {play,stop,status,script};
 }
@@ -59,7 +51,7 @@ export function Incoming({lang,ringing,respond,finish}) {
 
 export function Channels({call,mode}) {
   const [lang,select]=useState("en"),[data,set]=useState(),[error,fail]=useState(""),
-    [busy,wait]=useState(false),[result,report]=useState(""),[demo,show]=useState(false);
+    [demo,show]=useState(false);
   const {play,stop,status,script}=useSpeech(lang);
   async function refresh(){set(await call("admin/channels"))}
   useEffect(()=>{
@@ -70,25 +62,12 @@ export function Channels({call,mode}) {
     },30000);
     return ()=>clearInterval(timer);
   },[mode]);
-  const phone=data?.phone;
-  const ready=mode==="live" && phone?.active && phone.open && !phone.used &&
-    !phone.blocked && phone.languages.includes(lang);
-  async function test(){
-    if(!ready || busy || !window.confirm("Place a real Exotel call to the verified pilot phone? This may use credits and uses today’s single call."))return;
-    wait(true);fail("");
-    try {
-      const r=await call("admin/channels",{language:lang,confirm:"test"});
-      report("Test call · "+r.status);
-      await refresh();
-    } catch(e){fail(e.message);await refresh().catch(()=>{});}
-    finally{wait(false)}
-  }
   return <>
     <div className="adminGrid channels">
       <article>
         <h2><PhoneCall/> Voice reminders</h2>
         <div className="callSteps">
-          {[[30,"Send one chat reminder"],[60,"Offer a voice call if still waiting"],[90,"Assign to support if unanswered"]].map(([n,t])=>
+          {[[30,"Send one chat reminder"],[60,"Offer a voice reminder in the chat"],[90,"Assign to support if unanswered"]].map(([n,t])=>
             <div key={n}><b>{n} min</b><span>{t}</span></div>)}
         </div>
         <div className="callPreview">
@@ -102,27 +81,20 @@ export function Channels({call,mode}) {
             {status==="playing"?<><CircleStop size={17}/>Stop playback</>:<><Volume2 size={17}/>Play reminder</>}
           </button>
           <button className="outline voiceDemo" onClick={()=>{stop();show(!demo)}}>
-            {demo?"End demo":"Try incoming call"}
+            {demo?"End demo":"Try incoming reminder"}
           </button>
           {demo && <Incoming lang={lang} ringing={true} respond={()=>{}} finish={()=>show(false)}/>}
           {status==="text" && <small role="status">A matching device voice is unavailable. Read the script above.</small>}
         </div>
-        <p>The preview uses this device’s voice. It never dials a phone. For real calls, use the same script in the Exotel flow.</p>
+        <p>The reminder appears in an open customer chat for two minutes. Answering plays this script. The app cannot dial a phone number.</p>
       </article>
       <div>
         {error && <p role="alert">{error}</p>}
         <article>
-          <h2><Headphones/> Phone calls</h2>
-          {!data ? "Checking settings…" : !phone ? <>
-            <b>In-app calls only</b>
-            <p>Customers can answer in an open delivery chat. To reach a mobile, configure a verified recipient and Exotel flow on the server.</p>
-          </> : <>
-            <b>{phone.blocked?"Opted out":phone.active?"15-day pilot active":"Outside pilot window"}</b>
-            <p>One verified phone · 9 am to 7 pm IST · one call per day. Ends {new Date(phone.end).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})} IST.</p>
-            <p>{phone.used?"Today’s call · "+phone.used:!phone.open?"Outside calling hours":mode!=="live"?"Choose TMS sandbox to test a real call.":!phone.languages.includes(lang)?"Choose a configured language.":"A test uses today’s call allowance."}</p>
-            <button className="outline" disabled={!ready||busy} onClick={test}>Place test call</button>
-            {result && <small role="status">{result}</small>}
-          </>}
+          <h2><Mic/> Browser voice</h2>
+          <b>Included with chat</b>
+          <p>Open a customer profile and select the microphone. Dictate a reply, review the text and tap Send. The assistant can read its reply with an installed device voice.</p>
+          <p>On-device recognition is the default. Customers can choose browser processing when a local language pack is unavailable. Typing always works.</p>
         </article>
         <article>
           <h2><ShieldCheck/> Language model</h2>
