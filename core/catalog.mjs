@@ -24,22 +24,26 @@ export function project(row) {
 }
 export const pilot = events.map(project);
 export const sampleSet = samples;
-export function begin(row) {
-  const c = openCase({
-    awb: row.awb,
-    ndr_id: row.ndr,
-    brand: row.brand,
-    reason_code: row.reason,
-    customer: {
-      name: "Order " + row.awb.slice(-6),
-      preferred_language: row.lang,
+export function begin(row, rules) {
+  const c = openCase(
+    {
+      awb: row.awb,
+      ndr_id: row.ndr,
+      brand: row.brand,
+      reason_code: row.reason,
+      customer: {
+        name: "Order " + row.awb.slice(-6),
+        preferred_language: row.lang,
+      },
+      address: { city: row.city },
+      attempted_at: row.failed,
+      attempt_no: row.attempt,
+      cod_amount: row.amount,
+      items: [{ name: row.item }],
     },
-    address: { city: row.city },
-    attempted_at: row.failed,
-    attempt_no: row.attempt,
-    cod_amount: row.amount,
-    items: [{ name: row.item }],
-  });
+    Date.now(),
+    rules,
+  );
   return { ...c, id: row.id, demo: true };
 }
 export function validate(rows, kind) {

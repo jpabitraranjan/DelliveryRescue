@@ -1,8 +1,10 @@
+import { fallback } from "./fallback.mjs";
+import { financialRequest } from "./intent.mjs";
 import { workload } from "./cost.mjs";
 import { demoPeople, stats } from "./operations.mjs";
 import { calendar, dispatch, aged, same, slotName } from "./dispatch.mjs";
 import { line, offer } from "./dialogue.mjs";
-import { policy } from "./brands.mjs";
+import { policy, validatePolicy } from "./brands.mjs";
 import {
   openCase,
   valid,
@@ -215,7 +217,15 @@ async function handle(req, env) {
     load(
       await sql("SELECT * FROM cases WHERE id=? AND tenant=?", id, t).first(),
     );
+  const brandKey = (brand) => "brand:" + mode + ":" + brand;
+  async function rulesFor(brand) {
+    if (evaluation) return policy(brand);
+    const stored = await flag(brandKey(brand));
+    return stored ? JSON.parse(stored) : policy(brand);
+  }
   const maskChat = (c) => ({
+    languages: rules.languages,
+    allowSlots: rules.actions.includes("reattempt"),
     state: c.state,
     brand: c.brand,
     lang: c.lang,
@@ -338,6 +348,36 @@ async function handle(req, env) {
             JSON.stringify([env.DATA_SECRET, "demo-v3", profile.profile]),
           )
         ).slice(0, 48),
+      });
+    }
+    if (path === "admin/brands") {
+      const rows = ["live", "demo"].includes(mode)
+        ? await caseRows()
+        : await catalog(mode);
+      const brands = [...new Set(rows.map((x) => x.brand))].sort();
+      if (post) {
+        const settings = validatePolicy(body);
+        if (!settings || !brands.includes(body.brand))
+          return fail(
+            400,
+            "Select a valid brand, tone, actions and at least one language.",
+          );
+        await set(brandKey(body.brand), JSON.stringify(settings));
+        return response({ brand: body.brand, ...settings });
+      }
+      const saved = new Map(
+        (
+          await sql(
+            "SELECT k,v FROM flags WHERE k GLOB ?",
+            "brand:" + mode + ":*",
+          ).all()
+        ).results.map((r) => [r.k, JSON.parse(r.v)]),
+      );
+      return response({
+        brands: brands.map((brand) => ({
+          brand,
+          ...(saved.get(brandKey(brand)) || policy(brand)),
+        })),
       });
     }
     if (path === "admin/metrics" && !post) {
@@ -592,7 +632,7 @@ async function handle(req, env) {
     return response({ orders });
   }
   async function convert(e, key, t) {
-    let c = openCase(e),
+    let c = openCase(e, Date.now(), await rulesFor(e.brand)),
       account = await digest(key);
     c.id = await digest([env.DATA_SECRET, t, account, c.ndr].join("|"));
     c.phoneHash = await digest(
@@ -731,11 +771,12 @@ async function handle(req, env) {
   if (!c && customer) {
     let row = (await catalog(mode)).find((x) => x.id === id);
     if (row) {
-      await (await insert(begin(row), tenant)).run();
+      await (await insert(begin(row, await rulesFor(row.brand)), tenant)).run();
       c = await get(id);
     }
   }
   if (!c) return fail(404, "Conversation unavailable");
+  const rules = await rulesFor(c.brand);
   if (staff && !speaks(c)) return deny();
   if (!post) return response(customer ? maskChat(c) : masked(c));
 
@@ -762,6 +803,7 @@ async function handle(req, env) {
   // The sandbox only specifies the delivery calendar. Synthetic shift and
   // inventory data belong to the operational workspace, never the eval hooks.
   const slots = async () => {
+    if (!rules.actions.includes("reattempt")) return [];
     if (evaluation) return calendar(Date.now());
     try {
       if (!c.demo) {
@@ -813,7 +855,7 @@ async function handle(req, env) {
     let lang = body.language;
     if (
       lang !== "auto" &&
-      (!languages.includes(lang) || !policy(c.brand).languages.includes(lang))
+      (!languages.includes(lang) || !rules.languages.includes(lang))
     )
       return deny();
     c.manualLang = lang !== "auto";
@@ -845,7 +887,7 @@ async function handle(req, env) {
     if (body.revision !== c.rev || body.confirm !== true)
       return fail(409, "Review the latest conversation and confirm.");
     const act = body.action === "cancel" ? "rto" : "reattempt";
-    if (!policy(c.brand).actions.includes(act)) return deny();
+    if (!rules.actions.includes(act)) return deny();
     if (act === "rto" && !c.cancelRequested)
       return fail(409, "Customer cancellation request required.");
     if (act === "reattempt" && c.cancelRequested)
@@ -901,11 +943,7 @@ async function handle(req, env) {
     c.state === "Human" &&
     text
   ) {
-    if (
-      /refund|discount|free (delivery|shipping)|छूट|रिफंड|தள்ளுபடி|%/i.test(
-        text,
-      )
-    )
+    if (financialRequest(text) || text.includes("%"))
       return fail(400, "Pricing promises are restricted");
     add(c, "operator", text);
   } else if ((customer || evaluation) && text) {
@@ -920,6 +958,8 @@ async function handle(req, env) {
     }
     if (stop(text) && c.phoneHash) await set(c.phoneHash, "1");
     await turn(c, text, {
+      classify: fallback(env),
+      rules,
       pin: client.pin,
       assigneeLanguages,
       write,

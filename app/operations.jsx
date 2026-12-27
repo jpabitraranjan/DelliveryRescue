@@ -399,3 +399,164 @@ export function Dispatch({ call }) {
     </>
   );
 }
+
+const actionLabels = {
+  reattempt: "Schedule delivery",
+  address_update: "Correct address",
+  prepaid: "Switch to prepaid",
+  rto: "Return to sender",
+};
+export function Brands({ call }) {
+  const [rows, set] = useState(null),
+    [index, select] = useState(0),
+    [draft, edit] = useState(null),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false),
+    [saved, mark] = useState(false);
+  useEffect(() => {
+    let active = true;
+    call("admin/brands")
+      .then((d) => {
+        if (active) {
+          set(d.brands);
+          edit(d.brands[0]);
+        }
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!draft)
+    return (
+      <article>
+        {error ||
+          (rows
+            ? "No brands yet. Sync orders or select another dataset."
+            : "Loading brand rules…")}
+      </article>
+    );
+  const change = (patch) => {
+    edit({ ...draft, ...patch });
+    mark(false);
+    fail("");
+  };
+  async function save(e) {
+    e.preventDefault();
+    wait(true);
+    fail("");
+    try {
+      const updated = await call("admin/brands", draft);
+      set(rows.map((row, i) => (i === index ? updated : row)));
+      edit(updated);
+      mark(true);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="adminGrid">
+      <article>
+        <h2>Brand settings</h2>
+        <form className="grant" onSubmit={save}>
+          <label>
+            Brand
+            <select
+              disabled={busy}
+              value={index}
+              onChange={(e) => {
+                const i = Number(e.target.value);
+                select(i);
+                edit(rows[i]);
+                mark(false);
+                fail("");
+              }}
+            >
+              {rows.map(({ brand }, i) => (
+                <option key={brand} value={i}>
+                  {brand}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Opening tone
+            <select
+              disabled={busy}
+              value={draft.tone}
+              onChange={(e) => change({ tone: e.target.value })}
+            >
+              {["neutral", "formal", "warm"].map((t) => (
+                <option value={t} key={t}>
+                  {t[0].toUpperCase() + t.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {["languages", "actions"].map((k) => (
+            <fieldset className="spoken" disabled={busy} key={k}>
+              <legend>
+                {k === "actions" ? "Allowed actions" : "Chat languages"}
+              </legend>
+              {Object.entries(k === "actions" ? actionLabels : names).map(
+                ([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="checkbox"
+                      checked={draft[k].includes(value)}
+                      onChange={(e) =>
+                        change({
+                          [k]: e.target.checked
+                            ? [...draft[k], value]
+                            : draft[k].filter((v) => v !== value),
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
+                ),
+              )}
+            </fieldset>
+          ))}
+          {!draft.languages.length && (
+            <small>Select at least one language.</small>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {saved && (
+            <p role="status" className="notice">
+              Saved for {draft.brand}.
+            </p>
+          )}
+          <button
+            className="primary"
+            disabled={busy || !draft.languages.length}
+          >
+            {busy ? "Saving…" : "Save brand settings"}
+          </button>
+        </form>
+      </article>
+      <article>
+        <h2>How these rules apply</h2>
+        <p>
+          Changes apply to {draft.brand} in this dataset. New conversations use
+          the selected tone and default to{" "}
+          {names[draft.languages[0]] || "the first selected language"} if the
+          preferred language is unavailable.
+        </p>
+        <p>
+          The assistant checks permissions again at confirmation. Restricted
+          actions go to support for review. Staff cannot override a disabled
+          booking or return.
+        </p>
+        <small>
+          STOP always works. The sample replay and isolated evaluation use the
+          default configuration.
+        </small>
+      </article>
+    </div>
+  );
+}

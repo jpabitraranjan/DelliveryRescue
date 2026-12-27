@@ -68,21 +68,31 @@ export default function Customer({ api, id }) {
             disabled={
               busy || ["Resolved", "Closed", "Opted out"].includes(data.state)
             }
-            value={data.language}
+            value={
+              data.languages.includes(data.language) ? data.language : "auto"
+            }
             onChange={(e) => quick(null, e.target.value)}
           >
             <option value="auto">Auto · {data.lang.toUpperCase()}</option>
-            <option value="en">English</option>
-            <option value="hi">हिन्दी</option>
-            <option value="hinglish">Hinglish</option>
-            <option value="ta">தமிழ்</option>
+            {data.languages.map((lang) => (
+              <option key={lang} value={lang}>
+                {
+                  {
+                    en: "English",
+                    hi: "हिन्दी",
+                    hinglish: "Hinglish",
+                    ta: "தமிழ்",
+                  }[lang]
+                }
+              </option>
+            ))}
           </select>
         )}
       </div>
       {data &&
         !["Opted out", "Human", "Closed", "Resolved"].includes(data.state) && (
           <div className="assist">
-            {data.state !== "Needs help" && (
+            {data.allowSlots && data.state !== "Needs help" && (
               <button disabled={busy} onClick={() => quick(ask)}>
                 {
                   [

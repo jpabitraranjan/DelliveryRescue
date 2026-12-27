@@ -25,6 +25,9 @@ const env = {
   ENABLE_EVAL: process.env.ENABLE_EVAL,
   AUTO_POLL: process.env.AUTO_POLL,
   TMS_KEY: process.env.TMS_KEY,
+  LLM_API_KEY: process.env.LLM_API_KEY,
+  LLM_ENDPOINT: process.env.LLM_ENDPOINT,
+  LLM_MODEL: process.env.LLM_MODEL,
   DB: database(process.env.DB_PATH || "desk.sqlite"),
   DATA_SECRET: process.env.DATA_SECRET || readFileSync(".local-key", "utf8"),
 };

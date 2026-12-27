@@ -16,4 +16,4 @@ The sandbox offers no reversal endpoint. Escalate a correction before attempting
 
 ## Trade-offs
 
-Polling tolerates missing webhooks. Local classification avoids per-token fees and sending free text to another vendor. Scripted responses constrain policy drift but may miss unexpected phrasing. Prioritize a small, reviewed rollout and use new anonymized examples to measure generalization. See discovery.md for week-one measures.
+Polling tolerates missing webhooks. The default classifier runs offline. An optional model can suggest an intent from masked words when local parsing fails. Confirmations and write permissions stay in the application. Scripted responses constrain policy drift but may miss unexpected phrasing. Prioritize a small, reviewed rollout and use new anonymized examples to measure generalization. See discovery.md for week-one measures.

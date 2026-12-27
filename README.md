@@ -1,4 +1,4 @@
-# Rescue Desk v4
+# Rescue Desk v5
 
 The application separates order access, customer accounts, support work and administration. All roles are checked by the API on every request. The hosted edition uses React, Vinext and D1. The standalone edition includes the compiled browser bundle, Node.js server and SQLite adapter. Both share the same application service and agent.
 
@@ -42,6 +42,16 @@ Set a persistent DATA_SECRET, independent ADMIN_TOKEN (use at least 32 random by
 
 For automated judging, POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{id}/messages with text. Send JSON without role credentials. The evaluation namespace cannot open console cases. Keep the flag off when outside judging. Evaluation is scoped to tenant and shipment because the sandbox reuses phones. Live opt-out suppression is keyed by tenant and customer phone. Each tenant has a shared SQL rate reservation, bounded retry with backoff and a persistent idempotency key per action. Uncertain writes are reconciled by reading shipment state. To retry a live unverified job after review, an administrator can POST /api/admin/retry?mode=live with id. Never create a second booking to resolve an unknown response.
 
+## Brand settings
+
+As an administrator, choose a dataset and open Brands. Save the tone, permitted actions and supported languages for each brand. The service checks permissions again before applying a pending action. A conversation that needs an unsupported language or action goes to support. STOP always works. The separate evaluation tenant uses default policies.
+
+## Optional classifier
+
+Local parsing runs first. For unmatched requests only, configure all three server variables to opt in to external inference. Set `LLM_API_KEY`, `LLM_MODEL` and `LLM_ENDPOINT` (the full HTTPS Chat Completions URL). The provider must support JSON mode and return JSON text in `choices[0].message.content`. Provider charges may apply. Leave the variables unset for the offline demo.
+
+The classifier sees a language code and only known words from the latest message. It masks unknown words, numbers, links and emails, and receives no shipment record or chat history. Masking can remove useful context. The model may suggest a supported intent, a relative day and a delivery window. It cannot send customer replies, authorize a write or replace confirmation. Invalid responses and network failures fall back to local handling. Each request has a three-second timeout, with at most three attempts per conversation.
+
 ## Cost model
 
 Overview and Analytics share the same estimator as the CLI. Default assumptions are ₹0.15 per opening or reminder template, ₹0.10 infrastructure per contacted shipment and four staff minutes at ₹3 per minute per queued or handled case. Follow-up replies are priced at zero within the assumed service window. Local inference has zero incremental provider fees. A per-turn model allowance can be entered in the dashboard. These inputs are illustrative, editable locally and do not represent a quoted vendor rate. Replace them with measured costs in a rollout.
@@ -50,7 +60,7 @@ Pilot replay estimates ₹330.15 for 183 confirmed recovery actions, or ₹1.80 
 
 ## Tests and scope
 
-Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. No third-party AI provider receives the chat. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. There is no outbound voice gateway.
+Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. By default all inference stays local. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. There is no outbound voice gateway.
 
 ## Release archive and Git checkout
 

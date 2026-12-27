@@ -19,7 +19,7 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
-import { Dashboard, Profiles, Dispatch, names } from "./operations";
+import { Dashboard, Profiles, Dispatch, names, Brands } from "./operations";
 import Customer from "./customer";
 const roles = {
   order: "Find order",
@@ -459,7 +459,13 @@ function Admin({ api, exit, launch, initialTab }) {
           )}
         </div>
         <div className="optabs">
-          {["Overview", "Dispatch", "Demo people", "Data & access"].map((t) => (
+          {[
+            "Overview",
+            "Dispatch",
+            "Brands",
+            "Demo people",
+            "Data & access",
+          ].map((t) => (
             <button
               key={t}
               className={t === tab ? "selected" : ""}
@@ -479,6 +485,8 @@ function Admin({ api, exit, launch, initialTab }) {
           <Dashboard call={call} key={mode} />
         ) : tab === "Dispatch" ? (
           <Dispatch call={call} key={mode} />
+        ) : tab === "Brands" ? (
+          <Brands key={mode} call={call} />
         ) : tab === "Demo people" ? (
           <Profiles grants={data.grants} open={(g) => run(() => launch(g))} />
         ) : (

@@ -54,7 +54,7 @@ export function paymentIntent(s) {
   )
     return "review";
   if (
-    /(?:don'?t|do not|can'?t|cannot|no |not |nahi|nahin|mat |vendam|venam|नहीं|मत |வேண்டாம்)/.test(
+    /(?:don'?t|do not|can'?t|cannot|isn'?t working|won'?t work|doesn'?t work|failed|down|unavailable|no |not |nahi|nahin|mat |vendam|venam|नहीं|मत |வேண்டாம்)/.test(
       s
         .replace(/(?:cash|paise|नकद) (?:nahi|nahin|नहीं|is not|not)/g, "")
         .replace(
@@ -68,10 +68,21 @@ export function paymentIntent(s) {
 }
 
 export const romanTamil = (s) =>
-  /\b(?:naa?lai|naalaikku|naaliku|vendam|vendaam|venam|varunga|vaanga|kaalai|kaalaila|maalai|madhiyam|saayankaalam|anupunga|eppo|sari|aama)\b/.test(
+  /\b(?:naa?lai|naalaikku|naaliku|vendam|vendaam|venam|varunga|vaanga|kaalai|kaalaila|maalai|madhiyam|saayankaalam|saa?yangalam|inni?ku|innaikku|enakku|thevai|illai|anupunga|eppo|sari|aama)\b/.test(
     s,
   );
 export const refusal = (s) =>
-  /\b(?:send (?:it |this |the parcel )?back|return (?:it|this|my|the|to)|never (?:ordered|placed)|did(?:n'?t| not) (?:order|place)|don'?t want|do not want|refuse (?:it|delivery)|nahi chahiye|wapas|vaapas|vendam|vendaam|venam)\b|नहीं चाहिए|वापस|ऑर्डर नहीं|வேண்டாம்|திருப்பி/.test(
+  /\b(?:send (?:it |this |the parcel )?back|return (?:it|this|my|the|to)|never (?:ordered|placed)|did(?:n'?t| not) (?:order|place)|don'?t want|do not want|refuse (?:it|delivery)|thevai (?:illai|illa)|nahi chahiye|wapas|vaapas|vendam|vendaam|venam)\b|नहीं चाहिए|वापस|ऑर्डर नहीं|வேண்டாம்|திருப்பி/.test(
     s,
+  );
+
+// One policy for bot intents and operator messages. Never interpret an incentive
+// request as a change to the COD amount.
+export const financialRequest = (text) =>
+  /refund|discount|free (?:shipping|delivery)|cash ?back|coupons?|vouchers?|promo ?code|compensat(?:e|ion)|waiv(?:e|er|ing)|(?:₹|rs\.? ?|inr ?)?\d+(?:\.\d+)?\s*(?:rupees?|rs\.?|inr|%|रुपये)?\s*(?:off\b|less\b|कम)|money back|price (?:cut|reduction)|reduce (?:the )?(?:price|fee|charge)|paisa wapas|paise wapas|chhoot|maaf (?:kar|karo)|छूट|रिफंड|कूपन|वाउचर|मुआवजा|पैसे वापस|शुल्क माफ|தள்ளுபடி|பணத்தைத் திரும்ப|பணம் திரும்ப|கூப்பன்|இழப்பீடு|கட்டணத்தை ரத்து/iu.test(
+    text,
+  );
+export const abusive = (text) =>
+  /\b(?:useless|beka+r|go to hell|idiot|fuck\w*|stupid|pagal|chutiya|bloody scam|pathetic service|bakwa+s|bakva+s|fraud|waste of time)\b|बकवास|बेकार|धोखाधड़ी|முட்டாள்|பயனற்ற|மோசடி/iu.test(
+    text,
   );

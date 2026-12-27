@@ -68,6 +68,12 @@ const lines = {
     "कृपया पुष्टि करें। पार्सल वापस भेज दें?",
     "பார்சலை அனுப்பியவரிடம் திருப்பி அனுப்பவா?",
   ],
+  ask_pin: [
+    "What’s the six-digit PIN for that address?",
+    "Is address ka 6 digit PIN kya hai?",
+    "इस पते का छह अंकों वाला पिन कोड क्या है?",
+    "இந்த முகவரியின் ஆறு இலக்க அஞ்சல் குறியீடு என்ன?",
+  ],
   pin: [
     "That PIN is invalid or outside our service area. Please send a different six-digit PIN.",
     "Yeh PIN galat hai ya service area se bahar hai. Doosra 6 digit PIN bhejein.",

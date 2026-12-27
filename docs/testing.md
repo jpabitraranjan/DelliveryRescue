@@ -23,3 +23,7 @@ The HTTP service tests use SQLite and controlled transport errors. For live smok
 ## Access and multilingual regression checks
 
 The role tests exercise missing credentials, forged role declarations, invalid order codes, cross-order reads, staff impersonation, concurrent ownership rules, grant revocation, logout, tenant selection, private sample replays, import validation and duplicate records. Scheduling covers corrections after rejection, native numerals, calendar dates, time windows and Sunday variants across English, Hinglish, Hindi and Tamil. These cases were used in development. They do not establish accuracy on unseen speech, absence of vulnerabilities or a production SLA.
+
+## Additional regression checks
+
+Run `node --test tests/review.test.mjs` for address and landmark collection, conflicting dates, payment declines with a new date, Tamil and Hinglish corrections, financial requests, normalized write reconciliation, and brand permissions. The model tests use a simulated endpoint. They check masking, validation, failure handling and confirmation without paid requests. Pilot replay measures outcomes on the supplied examples only. It does not measure generalization to hidden cases or real delivery success.

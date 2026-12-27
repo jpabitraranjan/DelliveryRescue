@@ -80,7 +80,15 @@ export const available = (now) =>
     .map((i) => day(now, i))
     .filter((x) => valid(x, now))
     .join(", ");
+// Only discard a rejected relative day when its replacement is explicit.
+export function applyDateCorrection(s) {
+  return s.replace(
+    /^(?:(?:not (?:today|tomorrow)|(?:aaj|kal|parso) nahin?|(?:आज|कल|परसों) नहीं|(?:இன்று|நாளை) வேண்டாம்)[,।\s]+)(?=(?:instead |but )?(?:day after tomorrow|today|tomorrow|kal\b|parso\b|aaj\b|आज|कल|परसों|நாளை|இன்று))/i,
+    "",
+  );
+}
 export function parseSchedule(s, now, context) {
+  s = applyDateCorrection(s);
   s = s
     .normalize("NFKC")
     .toLowerCase()
@@ -93,7 +101,7 @@ export function parseSchedule(s, now, context) {
     .replace(/\b(?:mornin|mrng|morningg|moring|morng)\b/g, "morning")
     .replace(/\b(?:naa?lai(?:kku)?|naaliku|naliku)\b/g, "naalai")
     .replace(/\b(?:kaalaila|kaalail[a]?|kalai)\b/g, "kaalai")
-    .replace(/\b(?:saayankaalam|sayangalam|maalaila|malai)\b/g, "maalai")
+    .replace(/\b(?:saayankaalam|saa?yangalam|maalaila|malai)\b/g, "maalai")
     .replace(/\b(?:mathiyam|madhyanam)\b/g, "madhiyam")
     .replace(/[०-९௦-௯]/g, (v) =>
       String(v.charCodeAt(0) - (v < "௦" ? 2406 : 3046)),
@@ -114,8 +122,12 @@ export function parseSchedule(s, now, context) {
   const today = day(now),
     y = +today.slice(0, 4),
     m = +today.slice(5, 7);
-  const words = s.split(/[\s,?!।.]+/),
-    wd = weekdays.findIndex((group) => group.some((w) => words.includes(w)));
+  const words = new Set(s.split(/[^\p{L}\p{M}]+/u));
+  const days = weekdays.flatMap((group, index) =>
+    group.some((word) => words.has(word)) ? [index] : [],
+  );
+  if (days.length > 1) return { issue: "clarify" };
+  const wd = days[0] ?? -1;
   const rel =
     /day after tomorrow|day after tmr|pars[o0]n?|parson|परसों|परसो|நாளை மறுநாள்|மறுநாள்|naalai marunaal/.test(
       s,
@@ -123,14 +135,12 @@ export function parseSchedule(s, now, context) {
       ? 2
       : /tomorrow|tmrw|tmr|\bkal\b|कल|நாளை|naalai/.test(s)
         ? 1
-        : /today|\baaj\b|आज|இன்று|indru/.test(s)
+        : /today|\baaj\b|आज|இன்று|indru|\b(?:inniku|innaikku|innikki)\b/.test(s)
           ? 0
           : null;
   let date = rel === null ? null : day(now, rel),
     slot;
-  let monthIndex = months.findIndex((group) =>
-    group.some((w) => words.includes(w)),
-  );
+  let monthIndex = months.findIndex((group) => group.some((w) => words.has(w)));
   let exact = s.match(/\b(\d{4})-(\d\d)-(\d\d)\b/),
     numeric = s.match(
       /(?:^|\s)(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?(?=\s|$)/,

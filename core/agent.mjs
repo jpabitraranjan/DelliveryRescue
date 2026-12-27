@@ -1,4 +1,11 @@
-import { stop, paymentIntent, refusal, romanTamil } from "./intent.mjs";
+import {
+  stop,
+  paymentIntent,
+  refusal,
+  romanTamil,
+  financialRequest,
+  abusive,
+} from "./intent.mjs";
 export { stop };
 import {
   line,
@@ -28,7 +35,14 @@ export const reasons = [
   "CUSTOMER_REFUSED",
   "COD_NOT_READY",
 ];
-import { day, valid, parseSchedule, available, prompt } from "./schedule.mjs";
+import {
+  day,
+  valid,
+  parseSchedule,
+  available,
+  prompt,
+  applyDateCorrection,
+} from "./schedule.mjs";
 export { day, valid };
 export function requestsHuman(s) {
   return /\b(human|agent|representative|manager|support|executive|person|insaan|insan|aadmi|customer care|operator|real person|call me)\b|इंसान|कर्मचारी|प्रतिनिधि|आदमी|एजेंट|कस्टमर केयर|बात करा|மனித|உதவியாளர்|பிரதிநிதி|ஏஜென்ட்|அலுவலர்|யாராவது பேச/i.test(
@@ -39,7 +53,7 @@ export function add(c, role, text, at = Date.now()) {
   c.events.push({ role, text, at });
   c.updated = at;
 }
-export function openCase(e, now = Date.now()) {
+export function openCase(e, now = Date.now(), rules = policy(e.brand)) {
   let c = {
     id: crypto.randomUUID(),
     awb: e.awb,
@@ -60,7 +74,6 @@ export function openCase(e, now = Date.now()) {
   };
   add(c, "event", "Delivery failed", Date.parse(e.attempted_at) || now);
   add(c, "event", "Conversation started", now);
-  let rules = policy(c.brand);
   if (!rules.languages.includes(c.lang)) c.lang = rules.languages[0];
   let prefix =
     rules.tone === "warm"
@@ -75,7 +88,28 @@ export function openCase(e, now = Date.now()) {
             ta: "வணக்கம். ",
           }[c.lang]
         : "";
-  add(c, "agent", (prefix || "") + say(c, c.reason), now);
+  const opening =
+    {
+      COD_NOT_READY: "prepaid",
+      ADDRESS_ISSUE: "address_update",
+      CUSTOMER_REFUSED: "rto",
+    }[c.reason] || "reattempt";
+  if (
+    !rules.actions.includes(opening) &&
+    !(c.reason === "COD_NOT_READY" && rules.actions.includes("reattempt"))
+  ) {
+    c.state = "Needs help";
+    c.due = null;
+    add(c, "event", "Brand restriction · support review", now);
+    add(c, "agent", (prefix || "") + say(c, "human"), now);
+  } else
+    add(
+      c,
+      "agent",
+      (prefix || "") +
+        say(c, rules.actions.includes(opening) ? c.reason : "slot"),
+      now,
+    );
   return c;
 }
 export function tick(c, now = Date.now()) {
@@ -182,10 +216,23 @@ function language(s, current) {
     ? "en"
     : current;
 }
+const namedAddress =
+  /\b(?:road|nagar|colony|street|lane|apartments?|society|village|layout|park|marg|niketan|residency|enclave|towers?|avenue|complex)\b|नगर|कॉलोनी|अपार्टमेंट|தெரு|நகர்|குடியிருப்பு/i;
+const addressMarker =
+  /address|landmark|flat |house |pin.?code|[0-9०-९௦-௯]{5,}|पता|முகவரி/i;
+const collectingAddress = (c, s) =>
+  !!c.addr ||
+  addressMarker.test(s) ||
+  (c.reason === "ADDRESS_ISSUE" &&
+    (namedAddress.test(s) || /[\d०-९௦-௯,]|\bnear\b/.test(s)));
 function address(text, a, city) {
   text = text.replace(/[०-९௦-௯]/g, (v) =>
     String(v.charCodeAt(0) - (v < "௦" ? 2406 : 3046)),
   );
+  const label =
+    /^(?:(?:my|the|new|office|home|work|correct|updated|full|delivery|shipping)\s+)*(?:address|पता|முகவரி)(?:\s+(?:is|pe bhej do|par bhejo|pe bhejo|pe deliver karo|पर भेजें|இங்கே))?\s*[:\-]\s*/i;
+  const explicit = label.test(text) || /\baddress is\b/i.test(text);
+  text = text.replace(label, "");
   let pin = text.match(/\b\d{5,7}\b/)?.[0];
   let part = text
     .split(/(?:pin\s*(?:code)?|पिनकोड|பின்கோடு|\b\d{5,7}\b)/i)[0]
@@ -212,28 +259,38 @@ function address(text, a, city) {
     )
     .trim();
   const prose =
-    /^(?:sorry|apologies|oops|my pin|correct pin|pin|the pin|it is|actually|सही पिन|माफ़|மன்னிக்கவும்)\b|(?:change|update|wrong|incorrect|correct|fix|गलत|बदल|தவறு).*(?:address|पता|முகவரி)|(?:address|पता|முகவரி).*(?:wrong|change|update|galat|incorrect|गलत|बदल|தவறு)/i.test(
+    /^(?:sorry|apologies|oops|my pin|correct pin|pin|the pin|it is|actually|सही पिन|माफ़|மன்னிக்கவும்)(?=$|[\s,.:])|(?:change|update|wrong|incorrect|correct|fix|गलत|बदल|தவறு).*(?:address|पता|முகவரி)|(?:address|पता|முகவரி).*(?:wrong|change|update|galat|incorrect|गलत|बदल|தவறு)/i.test(
       part,
     );
   const descriptive =
     part.length > 5 &&
     /\p{L}/u.test(part) &&
     !prose &&
-    (!a.line1 || m || /^.*address\s*[:\-]/i.test(text)) &&
-    (m ||
-      pin ||
-      part.includes(",") ||
-      /\b(?:road|nagar|colony|street|lane|apartments|society|village|layout|park|marg|niketan)\b/i.test(
-        part,
-      ));
-  if ((/\d/.test(part) && part.length > 2) || descriptive) a.line1 = part;
-  else if (a.line1 && !m && !pin && part) a.landmark = part;
+    (m || pin || explicit || part.includes(",") || namedAddress.test(part));
+  const street = descriptive || (/\d/.test(part) && part.length > 2 && !prose);
+  // A short standalone answer after the landmark prompt belongs to that
+  // field, even if it contains a gate number or looks like a street.
+  if (
+    street &&
+    (!a.line1 ||
+      m ||
+      explicit ||
+      (pin &&
+        (/\d/.test(part) || namedAddress.test(part) || part.includes(","))))
+  ) {
+    if (a.line1 && a.line1 !== part && explicit && !m) delete a.landmark;
+    a.line1 = part;
+  } else if (a.line1 && !m && !pin && part && !prose) a.landmark = part;
   if (pin) a.pincode = pin;
   a.city = city;
   return a;
 }
 export async function turn(c, text, io, now = Date.now()) {
-  io = { ...io, allowed: io.allowed || policy(c.brand).actions };
+  const rules = io.rules || policy(c.brand);
+  io = {
+    ...io,
+    allowed: rules.actions.filter((a) => !io.allowed || io.allowed.includes(a)),
+  };
   text = text.trim();
   let s = text.toLowerCase().replace(/[’]/g, "");
   if (c.state === "Opted out") return;
@@ -241,6 +298,7 @@ export async function turn(c, text, io, now = Date.now()) {
     reply = (k, v) => add(c, "agent", say(c, k, v), now);
   const tell = (k) => add(c, "agent", line(c, k), now);
   const show = async (options = {}) => {
+    if (!io.allowed.includes("reattempt")) return human();
     c.invite = false;
     c.state = "Active";
     add(c, "agent", await offer(c, io, now, options), now);
@@ -318,6 +376,7 @@ export async function turn(c, text, io, now = Date.now()) {
     c.lang = next;
   }
   const queued = c.state === "Human" || c.state === "Needs help";
+  if (!queued && !rules.languages.includes(c.lang)) return human();
   const no =
     /^(?:no|nope|keep (?:it|the order)|changed my mind|nahi|nahin|नहीं|இல்லை|illai)[.! ।]*$/.test(
       s,
@@ -339,6 +398,14 @@ export async function turn(c, text, io, now = Date.now()) {
       return reply("change");
     }
     return;
+  }
+  if (!queued && financialRequest(s)) {
+    c.pending = null;
+    c.offers = [];
+    delete c.cancelRequested;
+    if (c.state === "Waiting" || c.state === "Confirming") c.state = "Active";
+    if (!c.resolved) c.outcome = "no_promise";
+    return reply("no_promise");
   }
   if (cancelling(s)) {
     if (c.outcome === "rto") return reply("returned");
@@ -388,7 +455,7 @@ export async function turn(c, text, io, now = Date.now()) {
     c.invite = true;
     return tell("private");
   }
-  if (!policy(c.brand).languages.includes(c.lang)) return human();
+
   if (["Resolved", "Closed"].includes(c.state)) {
     if (c.booking && (statusQuery(s) || wantingTimes(s)))
       return add(
@@ -401,21 +468,7 @@ export async function turn(c, text, io, now = Date.now()) {
     return human();
   }
   c.state = "Active";
-  if (
-    /refund|discount|free (shipping|delivery)|cashback|छूट|रिफंड|தள்ளுபடி|பணத்தைத் திரும்ப/.test(
-      s,
-    )
-  ) {
-    c.pending = null;
-    delete c.cancelRequested;
-    c.outcome = "no_promise";
-    return reply("no_promise");
-  }
-  if (
-    /useless|beka+r|go to hell|idiot|fuck|stupid|pagal|chutiya|बकवास|बेकार|முட்டாள்|பயனற்ற/.test(
-      s,
-    )
-  ) {
+  if (abusive(s)) {
     c.pending = null;
     delete c.cancelRequested;
     c.state = "Closed";
@@ -472,9 +525,9 @@ export async function turn(c, text, io, now = Date.now()) {
   }
   const payment = paymentIntent(s);
   if (payment === "review") return human();
-  if (payment === "decline") return reply("change");
+
   if (payment === "prepaid") return propose("prepaid", { mode: "prepaid" });
-  if (refusal(s))
+  if (payment !== "decline" && refusal(s))
     return propose("rto", { reason: "Customer confirmed refusal" });
   if (
     /cricket|match|मेच|मैच|மேட்ச்|weather|forecast|movie|joke|score|football/.test(
@@ -484,6 +537,7 @@ export async function turn(c, text, io, now = Date.now()) {
     c.outcome = "redirect";
     return reply("redirect");
   }
+  s = applyDateCorrection(s);
   if (
     /not tomorrow|not today|don't deliver|not in the|don't reschedule|do not deliver|नहीं आना/.test(
       s,
@@ -541,19 +595,23 @@ export async function turn(c, text, io, now = Date.now()) {
     ["CUSTOMER_NOT_REACHABLE", "FUTURE_DELIVERY_REQUESTED"].includes(
       c.reason,
     ) || !!c.fields;
-  let parsed = /address|landmark|flat |house |pin.?code|\d{5,}|पता|முகவரி/.test(
-    s,
-  )
-    ? {}
-    : parseSchedule(s, now, scheduling);
+  // Contact details must not become a street or a PIN.
+  const addressText = text
+    .replace(/\S+@\S+|(?:\+?91[ -]?)?(?:[0-9०-९௦-௯][ -]?){9,}[0-9०-९௦-௯]/gu, "")
+    .trim();
+  const addressTurn = collectingAddress(c, addressText.toLowerCase());
+  let parsed =
+    addressMarker.test(s) ||
+    (addressTurn &&
+      c.addr?.line1 &&
+      !c.addr?.landmark &&
+      c.addr?.pincode &&
+      !/tomorrow|today|reschedule|kal |parso|நாளை|कल /.test(s))
+      ? {}
+      : parseSchedule(s, now, scheduling);
   let { date, slot, issue } = selected || parsed;
   const timed = wantingTimes(s) || followUp;
-  if (
-    timed &&
-    !selected &&
-    (!date || !slot) &&
-    (!issue || issue === "clarify")
-  ) {
+  if (timed && !selected && (!date || !slot) && !issue) {
     let q = parseSchedule(s, now, false);
     return show({
       date: q.date,
@@ -591,7 +649,11 @@ export async function turn(c, text, io, now = Date.now()) {
     }
     return ask(issue, available(now));
   }
-  if (date || slot) {
+  if (date || slot) return schedule(date, slot);
+  async function schedule(date, slot) {
+    if (!date && !slot) return show();
+
+    if (!io.allowed.includes("reattempt")) return human();
     let f = (c.fields ||= {});
     if (date) f.date = date;
     if (slot) f.slot = slot;
@@ -613,6 +675,7 @@ export async function turn(c, text, io, now = Date.now()) {
     );
   }
   if (
+    !addressTurn &&
     (c.fields || editing) &&
     predict(s) === "redirect" &&
     !/address|पता|முகவரி|\d{5,}/.test(s)
@@ -620,18 +683,17 @@ export async function turn(c, text, io, now = Date.now()) {
     c.fields = {};
     return ask("clarify");
   }
-  if (
-    /address|landmark|flat |house |pin.?code|\d{5,}|पता|முகவரி/.test(s) ||
-    c.addr ||
-    (c.reason === "ADDRESS_ISSUE" && /\d|,|\bnear\b|\broad\b|\bnagar\b/.test(s))
-  ) {
-    let a = (c.addr = address(text, c.addr || {}, c.city));
+  if (payment === "decline") return reply("change");
+  if (addressTurn) {
+    if (!io.allowed.includes("address_update")) return human();
+    let a = (c.addr = address(addressText, c.addr || {}, c.city));
     if (a.pincode && !/^[1-9]\d{5}$/.test(a.pincode)) {
       event("PIN rejected");
       delete a.pincode;
       return reply("pin");
     }
-    if (!a.line1 || !a.pincode) return reply("ADDRESS_ISSUE");
+    if (!a.line1) return reply("ADDRESS_ISSUE");
+    if (!a.pincode) return reply("ask_pin");
     if (!a.landmark) return reply("landmark");
     try {
       if (!(await io.pin(a.pincode))) {
@@ -658,6 +720,34 @@ export async function turn(c, text, io, now = Date.now()) {
   if (intent === "redirect" && /^(yes|haan|हाँ|ஆம்)/.test(s)) intent = "slot";
   if (intent === "slot") return show();
   if (intent === "redirect") {
+    // Only unmatched, non-address turns can request a prediction. A model
+    // cannot supply consent, address fields, customer-visible text or a job.
+    if (io.classify && !c.addr && (c.classifications || 0) < 3) {
+      c.classifications = (c.classifications || 0) + 1;
+      const hint = await io.classify(text, c.lang);
+      if (hint && hint.intent !== "unknown") {
+        event("Masked intent classification · " + hint.intent);
+        if (hint.intent === "human") return human();
+        if (hint.intent === "no_promise") {
+          c.outcome = "no_promise";
+          return reply("no_promise");
+        }
+        if (hint.intent === "prepaid")
+          return propose("prepaid", { mode: "prepaid" });
+        if (hint.intent === "rto") {
+          c.cancelRequested = true;
+          c.cancelAt = now;
+          event("Potential refusal · awaiting confirmation");
+          return propose("rto", { reason: "Customer confirmed refusal" });
+        }
+        if (hint.intent === "reattempt") {
+          if (!io.allowed.includes("reattempt")) return human();
+          const date =
+            hint.day_offset == null ? undefined : day(now, hint.day_offset);
+          return schedule(date, hint.slot);
+        }
+      }
+    }
     if (c.missed) {
       c.missed = 0;
       return human();
