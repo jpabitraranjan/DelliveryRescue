@@ -1,5 +1,6 @@
+import { workload } from "./cost.mjs";
 import { demoPeople, stats } from "./operations.mjs";
-import { dispatch, aged, same, slotName } from "./dispatch.mjs";
+import { calendar, dispatch, aged, same, slotName } from "./dispatch.mjs";
 import { line, offer } from "./dialogue.mjs";
 import { policy } from "./brands.mjs";
 import {
@@ -94,6 +95,7 @@ function summary(c) {
     resolved,
     name: brand + " · " + c.awb.slice(-5),
     turns,
+    ...workload(c),
     requests: c.humanRequests || 0,
     cancelRequested: !!c.cancelRequested,
     aged: aged(c, Date.now()),
@@ -625,16 +627,41 @@ async function handle(req, env) {
   if ((system || admin) && path === "sync" && post && mode === "live") {
     let key = env.TMS_KEY;
     if (!key) return fail(400, "Configure TMS_KEY");
-    let page = Number((await flag("cursor")) || 1);
-    let result = await tms(key, db, await digest(key)).page(page);
-    if (result.data.length) {
+    // Keep worker batches bounded. Persist each committed page and protect
+    // its cursor from overlapping polls and sandbox-key changes.
+    const account = await digest(key),
+      cursor = "cursor:" + account;
+    const client = tms(key, db, account);
+    let last;
+    for (let count = 1; count <= 3; count++) {
+      const previous = await flag(cursor);
+      const page = previous ? JSON.parse(previous).page : 1;
+      const result = await client.page(page);
+      const next = result.next_page ?? null;
+      if (next !== null && (!Number.isSafeInteger(next) || next <= page))
+        throw Error("Invalid pagination");
       const entries = await Promise.all(
         result.data.map(async (e) => insert(await convert(e, key, mode), mode)),
       );
-      await db.batch(entries);
+      const updated = JSON.stringify({
+        page: next ?? 1,
+        revision: crypto.randomUUID(),
+      });
+      entries.push(
+        sql(
+          "INSERT OR REPLACE INTO flags(k,v) SELECT ?,? WHERE (SELECT v FROM flags WHERE k=?) IS ?",
+          cursor,
+          updated,
+          cursor,
+          previous ?? null,
+        ),
+      );
+      const writes = await db.batch(entries);
+      if (!writes.at(-1).meta.changes) throw Error("conflict");
+      last = { page, next, total: result.total, pages: count };
+      if (next === null) break;
     }
-    await set("cursor", result.next_page || 1);
-    return response({ page, next: result.next_page, total: result.total });
+    return response(last);
   }
   if (path === "cases" && !post && staff) {
     if (mode === "demo") await seedDemo();
@@ -732,18 +759,18 @@ async function handle(req, env) {
   if (text.length > 2000) return fail(400, "Message too long");
   let key = c.key || env.TMS_KEY;
   let client = c.demo ? fake : tms(key, db, await digest(key));
-  const inventory = evaluation
-    ? dispatch(sql, "eval-" + (await digest(key)))
-    : plan;
+  // The sandbox only specifies the delivery calendar. Synthetic shift and
+  // inventory data belong to the operational workspace, never the eval hooks.
   const slots = async () => {
+    if (evaluation) return calendar(Date.now());
     try {
-      if (!c.demo && !evaluation) {
+      if (!c.demo) {
         const open = await client.lookup(c.awb);
         if (!open || open.ndr_id !== c.ndr) return [];
         const pin = open.address?.pincode || c.pin;
         if (pin && !(await client.pin(pin))) return [];
       }
-      return await inventory.slots(c);
+      return await plan.slots(c);
     } catch {
       return [];
     }
@@ -765,17 +792,17 @@ async function handle(req, env) {
   }
   async function write(job) {
     if (job.act !== "opt_out" && (await opted())) throw Error("suppressed");
-    if (job.act === "reattempt" && !(await inventory.reserve(c, job)))
+    if (!evaluation && job.act === "reattempt" && !(await plan.reserve(c, job)))
       throw Error("slot lost");
     try {
       await save(c);
     } catch (err) {
-      if (job.act === "reattempt") await inventory.release(c, job);
+      if (!evaluation && job.act === "reattempt") await plan.release(c, job);
       throw err;
     }
     if (!c.demo) await client.write(c.awb, job);
-    if (job.act === "rto" || job.act === "reattempt")
-      await inventory.release(c, c.booking);
+    if (!evaluation && (job.act === "rto" || job.act === "reattempt"))
+      await plan.release(c, c.booking);
   }
   const assigneeLanguages =
     c.state === "Human" && c.assignee && (customer || evaluation)

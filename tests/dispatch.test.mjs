@@ -6,7 +6,7 @@ import { dispatch, calendar } from "../core/dispatch.mjs";
 import { sampleSet } from "../core/catalog.mjs";
 import { openCase, turn } from "../core/agent.mjs";
 import { fake } from "../core/demo.mjs";
-import { cancelling } from "../core/dialogue.mjs";
+
 const now = Date.parse("2026-12-21T11:01:00Z");
 const draft = (lang = "en") =>
   openCase(
@@ -67,7 +67,7 @@ for (const [lang, ask, follow, confirm, cancel] of [
     },
   );
 }
-test("all explicit cancellations in pilot require staff, no automatic return", async () => {
+test("pilot cancellations alert staff and write once only after confirmation", async () => {
   const rows = sampleSet.filter(
     (r) =>
       r.gold.action === "rto" &&
@@ -77,11 +77,21 @@ test("all explicit cancellations in pilot require staff, no automatic return", a
   for (const r of rows) {
     let c = draft(r.language),
       writes = 0;
-    for (const t of r.customer_turns)
-      await turn(c, t, { ...fake, write: async () => writes++ }, now);
+    const io = {
+      ...fake,
+      write: async (j) => {
+        assert.equal(j.act, "rto");
+        writes++;
+      },
+    };
+    await turn(c, r.customer_turns[0], io, now);
     assert.equal(writes, 0);
-    assert.equal(c.state, "Needs help");
+    assert.equal(c.state, "Confirming");
     assert(c.cancelRequested);
+    await turn(c, r.customer_turns[1], io, now);
+    assert.equal(c.outcome, "rto");
+    assert(!c.cancelRequested);
+    assert.equal(writes, 1);
   }
 });
 test("no internal schedules, no action on negation, stale availability replaced", async () => {

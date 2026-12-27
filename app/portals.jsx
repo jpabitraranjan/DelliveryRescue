@@ -112,6 +112,7 @@ export function Gate({ Desk }) {
       return (
         <Admin
           {...props}
+          initialTab={user.demoStart ? "Demo people" : "Overview"}
           launch={async (g) => {
             let { code } = await api("admin/profile", { id: g.id });
             let next = await request("login", { kind: g.role, code });
@@ -153,6 +154,29 @@ export function Gate({ Desk }) {
                 ? "Use your assigned workspace credentials."
                 : "Manage a missed delivery or chat with our team."}
             </p>
+            {owner && (
+              <button
+                className="outline demoJump"
+                disabled={busy}
+                onClick={async () => {
+                  wait(true);
+                  err("");
+                  try {
+                    setUser({
+                      ...(await request("login", { kind: "admin" })),
+                      demoStart: true,
+                    });
+                  } catch (e) {
+                    err(e.message);
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              >
+                <UserRound />
+                Open demo profiles
+              </button>
+            )}
             <div className="segments">
               {(team ? ["support", "admin"] : ["order", "customer"]).map(
                 (k) => (
@@ -326,8 +350,8 @@ function Orders({ api, user, exit }) {
     </>
   );
 }
-function Admin({ api, exit, launch }) {
-  const [tab, switchTab] = useState("Overview"),
+function Admin({ api, exit, launch, initialTab }) {
+  const [tab, switchTab] = useState(initialTab),
     [spoken, setSpoken] = useState([]);
   const [data, set] = useState({ files: [], grants: [] }),
     [mode, select] = useState("demo"),
@@ -487,10 +511,7 @@ function Admin({ api, exit, launch }) {
                               a.reduce((t, x) => t + x.passed, 0) +
                                 " / " +
                                 d.count +
-                                " sample outcomes matched in offline replay." +
-                                (d.id === "samples"
-                                  ? " The original labels include 15 cancellations now reserved for staff review."
-                                  : ""),
+                                " sample outcomes matched in offline replay.",
                             );
                           })
                         }

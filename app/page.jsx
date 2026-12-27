@@ -36,6 +36,8 @@ import {
   MessageSquareText,
   Radio,
 } from "lucide-react";
+import { Cost } from "./cost";
+import { estimate } from "../core/cost.mjs";
 import { reasons } from "../core/agent.mjs";
 const labels = [
   "Unreachable",
@@ -160,7 +162,6 @@ function Metrics({ list }) {
   );
 }
 function Analytics({ list }) {
-  let n = list.filter(rescue).length;
   return (
     <div className="analytics">
       <article>
@@ -198,13 +199,7 @@ function Analytics({ list }) {
           </p>
         ))}
         <hr />
-        <p>
-          Estimated direct cost per rescue <b>{n ? "₹0" : "—"}</b>
-        </p>
-        <small>
-          Based on {n} confirmed recovery actions and ₹0 incremental model and
-          web chat fees. Excludes staff and infrastructure.
-        </small>
+        <Cost counts={estimate(list)} />
       </article>
       <article>
         <h2>Support signals</h2>

@@ -1,3 +1,4 @@
+import { estimate } from "./cost.mjs";
 import { draft, fake } from "./demo.mjs";
 import { turn, reasons } from "./agent.mjs";
 
@@ -72,6 +73,7 @@ export function stats(cases, orders, staff) {
   let waiting = cases.filter((c) => c.state === "Needs help");
   return {
     orders: orders.length,
+    cost: estimate(cases),
     contacted: cases.filter((c) => c.contacted).length,
     resolved: n,
     open: cases.filter(

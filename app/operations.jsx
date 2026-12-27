@@ -1,4 +1,5 @@
 "use client";
+import { Cost } from "./cost";
 import { useState, useEffect } from "react";
 import {
   Boxes,
@@ -138,6 +139,10 @@ export function Dashboard({ call }) {
                 <b>{n}</b>
               </div>
             ))}
+          </article>
+          <article>
+            <h2>Unit economics</h2>
+            <Cost counts={s.cost} />
           </article>
           <Bars title="Failed attempts by reason" data={s.reasons} />
           <Bars title="Confirmed outcomes" data={s.outcomes} />

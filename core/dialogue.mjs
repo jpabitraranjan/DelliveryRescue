@@ -135,11 +135,11 @@ export const privateQuery = (s) =>
     s,
   );
 export const cancelling = (s) =>
-  /\bcancell?(?:ation|ed|ing)?|cancelkaro\b|\bcncl\b|रद्द|कैंसिल|कैंसल|ரத்து|கேன்சல்|ரத்துச்|ரத்தாக|கேன்செல்/.test(
+  /\b(?:cancell?(?:ation|ed|ing)?|cancelkaro)\b|\bcncl\b|रद्द|कैंसिल|कैंसल|ரத்து|கேன்சல்|ரத்துச்|ரத்தாக|கேன்செல்/.test(
     s,
   );
 export const negative = (s) =>
-  /don'?t (cancel|return)|do not (cancel|return)|never cancel|not (?:to )?cancel|cancel (?:nahi|nahin|mat|nhi)|cancel.{0,14}mat karo|don.?t want to cancel|no cancellation|do not want to cancel|cancel नहीं|mat (?:kar.*)?cancel|रद्द (?:मत|नहीं|न करें)|कैंसल मत|कैंसिल मत|ரத்து செய்ய (வேண்டாம்|வேணாம்)|ரத்து செய்யாத/.test(
+  /don'?t (cancel|return)|do not (cancel|return)|never cancel|not (?:to )?cancel|cancel (?:nahi|nahin|mat|nhi)|cancel.{0,14}mat karo|don.?t want to cancel|no cancellation|keep my order|keep the order|changed my mind|do not want to cancel|cancel नहीं|mat (?:kar.*)?cancel|रद्द (?:मत|नहीं|न करें)|कैंसल मत|कैंसिल मत|ரத்து செய்ய (வேண்டாம்|வேணாம்)|ரத்து செய்யாத/.test(
     s,
   );
 export const wantingTimes = (s) =>

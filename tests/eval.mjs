@@ -1,3 +1,4 @@
+import { workload, estimate, rupees } from "../core/cost.mjs";
 import { openCase, turn, tick, day } from "../core/agent.mjs";
 import { sampleSet } from "../core/catalog.mjs";
 import { readFileSync } from "node:fs";
@@ -7,8 +8,8 @@ const rows = !process.argv[2]
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l));
-let reviewed = 0,
-  failures = 0,
+const cases = [];
+let failures = 0,
   stats = {};
 let now = Date.parse("2026-12-21T04:00Z");
 for (const {
@@ -44,6 +45,13 @@ for (const {
     tick(c, now + 1800000);
     tick(c, now + 5400000);
   }
+  cases.push({
+    state: c.state,
+    outcome: c.outcome,
+    turns: customer_turns.length,
+    contacted: true,
+    ...workload(c),
+  });
   let a = g.action,
     f = writes[0]?.body,
     ok =
@@ -70,21 +78,32 @@ for (const {
   if (ok) stat.correct++;
   else {
     failures++;
-    if (
-      a === "rto" &&
-      customer_turns.some((t) => /cancel|रद्द|ரத்து/i.test(t)) &&
-      c.cancelRequested &&
-      c.state === "Needs help" &&
-      !writes.length
-    )
-      reviewed++;
     console.log(conversation_id, a, c.outcome, c.state);
   }
 }
 console.table(stats);
 console.log(rows.length - failures, "/", rows.length);
+const cost = estimate(cases);
 console.log(
-  reviewed,
-  "explicit cancellation requests handed to staff without a return write.",
+  "Rollout estimate",
+  cost.templates,
+  "templates",
+  rupees(cost.channel),
+  "+",
+  cost.assisted,
+  "support cases",
+  rupees(cost.operations),
+  "+ hosting",
+  rupees(cost.infrastructure),
+  "+ model",
+  rupees(cost.model),
 );
-process.exitCode = Number(failures !== reviewed);
+console.log(
+  rupees(cost.total),
+  "for",
+  cost.rescued,
+  "provisional rescues ·",
+  rupees(cost.perRescue),
+  "per rescue",
+);
+process.exitCode = Number(failures > 0);

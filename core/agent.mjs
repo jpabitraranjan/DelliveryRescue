@@ -1,3 +1,5 @@
+import { stop, paymentIntent, refusal, romanTamil } from "./intent.mjs";
+export { stop };
 import {
   line,
   privateQuery,
@@ -165,12 +167,8 @@ export function predict(s) {
   }
   return label;
 }
-export const stop = (s) =>
-  /^(?:please\s+)?(?:stop|stop bhejna band karo|message[s]* bhejna band karo|unsubscribe|opt[\s-]?out|stop (?:all |sending )?(?:messages?|messaging|texting)(?: me)?|do not contact me|don['’]?t message me|मैसेज बंद करो|संदेश बंद करें|நிறுத்து)[\s.!।]*$/iu.test(
-    s.trim(),
-  );
 function language(s, current) {
-  if (/[\u0b80-\u0bff]/.test(s)) return "ta";
+  if (romanTamil(s) || /[\u0b80-\u0bff]/.test(s)) return "ta";
   if (/[\u0900-\u097f]/.test(s)) return "hi";
   if (
     /\b(kab|kb|sakte|kitne|aoge|kahan|ha+n?|sahi|theek|hai|kya|kal|parso|shaam|sham|dopahar|baje|ravivar|reviver|kari(y|e)e|subah|bhej|karo|chahiye|tha|nahi|bhai|aaj|kardo|mujhe)\b/i.test(
@@ -185,14 +183,20 @@ function language(s, current) {
     : current;
 }
 function address(text, a, city) {
+  text = text.replace(/[०-९௦-௯]/g, (v) =>
+    String(v.charCodeAt(0) - (v < "௦" ? 2406 : 3046)),
+  );
   let pin = text.match(/\b\d{5,7}\b/)?.[0];
   let part = text
     .split(/(?:pin\s*(?:code)?|पिनकोड|பின்கோடு|\b\d{5,7}\b)/i)[0]
     .replace(/[ ,.:]+$/, "");
   let m =
     part.match(
-      /(?:^|,\s*|\s+)(?:near(?:by)?|opposite|behind|landmark)\s*[:\-]?\s+(.+)$/i,
-    ) || part.match(/(?:^|,\s*)([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
+      /(?:^|,\s*|\s+)(?:near(?:by)?|opposite|behind|beside|next to|landmark|पास में|அருகே)\s*[:\-]?\s+(.+)$/i,
+    ) ||
+    part.match(
+      /(?:^|,\s*)([^,]+?)\s+(?:ke paas|ke pass|के पास|அருகில்|arugil)$/i,
+    );
   if (m) {
     a.landmark = m[1].trim();
     part = part.slice(0, m.index);
@@ -201,7 +205,28 @@ function address(text, a, city) {
     .replace(/^.*(?:[।.]\s+|full address:\s*|address is[: ]+|address:\s*)/i, "")
     .replace(/^it is /i, "")
     .replace(/[ ,]+$/, "");
-  if (/\d/.test(part) && part.length > 2) a.line1 = part;
+  part = part
+    .replace(
+      /^(?:(?:my )?(?:new |correct |updated )?address(?: is)?|पता|முகவரி)\s*[:\-]\s*/i,
+      "",
+    )
+    .trim();
+  const prose =
+    /^(?:sorry|apologies|oops|my pin|correct pin|pin|the pin|it is|actually|सही पिन|माफ़|மன்னிக்கவும்)\b|(?:change|update|wrong|incorrect|correct|fix|गलत|बदल|தவறு).*(?:address|पता|முகவரி)|(?:address|पता|முகவரி).*(?:wrong|change|update|galat|incorrect|गलत|बदल|தவறு)/i.test(
+      part,
+    );
+  const descriptive =
+    part.length > 5 &&
+    /\p{L}/u.test(part) &&
+    !prose &&
+    (!a.line1 || m || /^.*address\s*[:\-]/i.test(text)) &&
+    (m ||
+      pin ||
+      part.includes(",") ||
+      /\b(?:road|nagar|colony|street|lane|apartments|society|village|layout|park|marg|niketan)\b/i.test(
+        part,
+      ));
+  if ((/\d/.test(part) && part.length > 2) || descriptive) a.line1 = part;
   else if (a.line1 && !m && !pin && part) a.landmark = part;
   if (pin) a.pincode = pin;
   a.city = city;
@@ -269,6 +294,9 @@ export async function turn(c, text, io, now = Date.now()) {
     }
   };
   if (stop(s)) {
+    if (!c.manualLang) c.lang = language(s, c.lang);
+    delete c.cancelRequested;
+    c.offers = [];
     add(c, "customer", text, now);
     return finish({ act: "opt_out", body: {} });
   }
@@ -290,10 +318,19 @@ export async function turn(c, text, io, now = Date.now()) {
     c.lang = next;
   }
   const queued = c.state === "Human" || c.state === "Needs help";
-  if (negative(s)) {
+  const no =
+    /^(?:no|nope|keep (?:it|the order)|changed my mind|nahi|nahin|नहीं|இல்லை|illai)[.! ।]*$/.test(
+      s,
+    );
+  if (
+    negative(s) ||
+    (c.cancelRequested &&
+      (no || /^(?:no|nope|nahi|nahin|नहीं|இல்லை)[ ,.!।]/.test(s)))
+  ) {
     c.pending = null;
     if (c.cancelRequested) {
       delete c.cancelRequested;
+      if (c.state === "Confirming") c.state = "Active";
       event("Cancellation withdrawn");
       return tell("withdraw");
     }
@@ -305,14 +342,38 @@ export async function turn(c, text, io, now = Date.now()) {
   }
   if (cancelling(s)) {
     if (c.outcome === "rto") return reply("returned");
+    // Cancelling a time or payment link isn't consent to return the parcel.
+    if (
+      /\b(?:slot|window|time|booking|appointment|reschedule|reattempt|re-attempt|payment|prepaid|upi|link|request|cancellation fee|charges?|fees?|policy|penalty)\b|स्लॉट|समय|शुल्क|நேரம்|கட்டணம்/.test(
+        s,
+      )
+    ) {
+      c.pending = null;
+      delete c.cancelRequested;
+      event("Cancellation scope unclear · support review");
+      if (!queued) return human();
+      return;
+    }
+    const review =
+      queued ||
+      !!c.resolved ||
+      c.state === "Closed" ||
+      requestsHuman(s) ||
+      privateQuery(s) ||
+      /(?:what if|how (?:do|can)|policy|charges?|fee|maybe|if |refund|penalty|अगर|शुल्क|எப்படி)/.test(
+        s,
+      );
     c.pending = null;
     c.offers = [];
     c.fields = {};
     c.cancelRequested = true;
     c.cancelAt = now;
-    if (c.state !== "Human") c.state = "Needs help";
-    event("Cancellation requested · operator review required");
-    return tell("cancel");
+    event("Cancellation requested · awaiting confirmation");
+    if (review) {
+      if (c.state !== "Human") c.state = "Needs help";
+      return tell("cancel");
+    }
+    return propose("rto", { reason: "Customer confirmed cancellation" });
   }
   if (queued) {
     if (c.state === "Needs help" && (requestsHuman(s) || wantingTimes(s)))
@@ -320,6 +381,7 @@ export async function turn(c, text, io, now = Date.now()) {
     return;
   }
   if (privateQuery(s)) {
+    delete c.cancelRequested;
     c.pending = null;
     c.offers = [];
     if (c.state === "Confirming") c.state = "Active";
@@ -345,6 +407,7 @@ export async function turn(c, text, io, now = Date.now()) {
     )
   ) {
     c.pending = null;
+    delete c.cancelRequested;
     c.outcome = "no_promise";
     return reply("no_promise");
   }
@@ -354,6 +417,7 @@ export async function turn(c, text, io, now = Date.now()) {
     )
   ) {
     c.pending = null;
+    delete c.cancelRequested;
     c.state = "Closed";
     c.outcome = "close_politely";
     return reply("close_politely");
@@ -364,11 +428,15 @@ export async function turn(c, text, io, now = Date.now()) {
   }
   if (
     c.pending &&
-    /^(?:yes|yep|yeah|y|ok(?:ay)?|confirm(?:ed)?|correct|sure|do it|ha+n?|theek(?: hai)?|sahi(?: hai)?|हाँ|हां|जी|ठीक(?: है)?|சரி|ஆம்|👍)(?:[ ,.।!]*(?:please|do it|go ahead|that['’]?s correct|correct|confirm|karo|sahi hai|kar do|ठीक है|सही है|कर दो|சரி|நன்றி))*[ .!।]*$/u.test(
+    /^(?:yes|yep|yeah|y|ok(?:ay)?|confirm(?:ed)?|correct|sure|do it|ha+n?|theek(?: hai)?|sahi(?: hai)?|aama|aamam|sari|seri|हाँ|हां|जी|ठीक(?: है)?|சரி|ஆம்|👍)(?:[ ,.।!]*(?:please|do it|go ahead|that['’]?s correct|correct|confirm|karo|sahi hai|kar do|ठीक है|सही है|कर दो|சரி|நன்றி))*[ .!।]*$/u.test(
       s,
     )
   )
     return finish(c.pending);
+  if (c.cancelRequested && c.pending?.act === "rto") {
+    delete c.cancelRequested;
+    event("Cancellation confirmation superseded");
+  }
   const selected =
     choice(s, c.offers) ||
     (c.offers?.length === 1 &&
@@ -383,7 +451,7 @@ export async function turn(c, text, io, now = Date.now()) {
   if (!extra(s) || selected) c.offers = [];
   const editing = c.pending?.act === "reattempt";
   c.pending = null;
-  if (/^(no|nope|nahi|nahin|नहीं|இல்லை)[.! ।]*$/.test(s)) {
+  if (no) {
     if (editing) {
       c.editing = true;
       return add(c, "agent", prompt(c, "edit"), now);
@@ -402,21 +470,12 @@ export async function turn(c, text, io, now = Date.now()) {
     event("Confirmation requested · " + actions[act]);
     reply(act, value);
   }
-  if (/don't (cancel|return)|do not (cancel|return)|cancel mat|रद्द मत/.test(s))
-    return reply("change");
-  if (
-    /return (it|this|my|the|to)|send (it )?back|never ordered|did(n't| not) order|don'?t want|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|ऑर्डर नहीं|ரத்து|வேண்டாம்|திருப்பி/.test(
-      s,
-    )
-  )
+  const payment = paymentIntent(s);
+  if (payment === "review") return human();
+  if (payment === "decline") return reply("change");
+  if (payment === "prepaid") return propose("prepaid", { mode: "prepaid" });
+  if (refusal(s))
     return propose("rto", { reason: "Customer confirmed refusal" });
-  if (
-    /upi|prepaid|online|payment link|pay now|ऑनलाइन|भुगतान लिंक|ஆன்லை|இணைப்பு/.test(
-      s,
-    ) &&
-    !/don't|do not|no prepaid|nahi kar/.test(s)
-  )
-    return propose("prepaid", { mode: "prepaid" });
   if (
     /cricket|match|मेच|मैच|மேட்ச்|weather|forecast|movie|joke|score|football/.test(
       s,
@@ -564,7 +623,7 @@ export async function turn(c, text, io, now = Date.now()) {
   if (
     /address|landmark|flat |house |pin.?code|\d{5,}|पता|முகவரி/.test(s) ||
     c.addr ||
-    (c.reason === "ADDRESS_ISSUE" && /\d/.test(s))
+    (c.reason === "ADDRESS_ISSUE" && /\d|,|\bnear\b|\broad\b|\bnagar\b/.test(s))
   ) {
     let a = (c.addr = address(text, c.addr || {}, c.city));
     if (a.pincode && !/^[1-9]\d{5}$/.test(a.pincode)) {

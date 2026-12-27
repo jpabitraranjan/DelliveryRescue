@@ -83,6 +83,18 @@ export const available = (now) =>
 export function parseSchedule(s, now, context) {
   s = s
     .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\b(?:tom+or+o+w?|tmr+w?|tmrw|2moro|tomm?or?ow)\b/g, "tomorrow")
+    .replace(/\b(?:ev[e]?n[i]?ng|evenin|eveng|evng|evenign|eve)\b/g, "evening")
+    .replace(
+      /\b(?:aft[e]?rn[o]+n|afternoon|afternon|after noon|aftrnun|aftrnoon)\b/g,
+      "afternoon",
+    )
+    .replace(/\b(?:mornin|mrng|morningg|moring|morng)\b/g, "morning")
+    .replace(/\b(?:naa?lai(?:kku)?|naaliku|naliku)\b/g, "naalai")
+    .replace(/\b(?:kaalaila|kaalail[a]?|kalai)\b/g, "kaalai")
+    .replace(/\b(?:saayankaalam|sayangalam|maalaila|malai)\b/g, "maalai")
+    .replace(/\b(?:mathiyam|madhyanam)\b/g, "madhiyam")
     .replace(/[०-९௦-௯]/g, (v) =>
       String(v.charCodeAt(0) - (v < "௦" ? 2406 : 3046)),
     )
@@ -229,20 +241,21 @@ export function parseSchedule(s, now, context) {
     if (!bucket || (slot && slot !== bucket)) return { issue: "clarify" };
     slot = bucket;
   }
-  if (slot && !date && context) {
-    let extra = t;
-    for (let r of periods) extra = extra.replace(r, "");
-    extra = extra.replace(
-      /(?:[0-9:]+|[.,!?।]|\b(am|pm|at|baje|bajay|on|in|the|please|only|is|fine|works|for|me|deliver|delivery|schedule|it|time|slot|ko|mein|kar|do|dena|theek|hai|ok|no|nahi|change|make|instead|to|ka|chahiye|hi|bhai)\b|बजे|को|में|भेजें|ठीक है|மணி|க்கு|வேண்டும்|சரி|\s)+/g,
-      "",
-    );
-    if (extra) return { issue: "clarify" };
-  }
+  // Keep conversational filler, but never silently reuse an old day for an
+  // unrecognized day-like token or a negated time preference.
   if (
-    !date &&
-    !slot &&
     context &&
-    /^(?:[a-z]{2,}v[aei]r|[a-z]+day|[a-z]+waar)$/.test(t)
+    !date &&
+    /\b(?:[a-z]{2,}v[aei]r|[a-z]+d[ae]y|[a-z]+waar|sund[a-z]+|tom[oar]+[a-z]*|weekend)\b/.test(
+      t,
+    )
+  )
+    return { issue: "clarify" };
+  if (
+    (slot || date) &&
+    /\b(?:except|not (?:in |the )?(?:morning|evening|afternoon|today|tomorrow)|avoid|no (?:morning|evening|afternoon)|(?:morning|evening|afternoon) (?:won't|doesn't|doesnt|wont|isn't)|(?:shaam|subah|kal|aaj) nahi)\b|(?:शाम|सुबह|कल) नहीं|வராத/.test(
+      t,
+    )
   )
     return { issue: "clarify" };
   return { date, slot };

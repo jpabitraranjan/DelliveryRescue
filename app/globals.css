@@ -1686,3 +1686,39 @@ p.danger {
 .inlineChoices button {
   min-width: 84px;
 }
+
+.costPanel details {
+  margin-top: 12px;
+}
+.costPanel summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.costPanel .costLine,
+.admin .costPanel .costLine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  margin: 10px 0;
+}
+.costPanel .costLine input[type="number"],
+.admin .costPanel .costLine input[type="number"] {
+  width: 86px;
+  height: 34px;
+  border-radius: 7px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+}
+.costPanel button {
+  color: var(--blue);
+  margin-top: 10px;
+}
+.demoJump {
+  width: 100%;
+  margin-bottom: 16px;
+  color: var(--blue);
+}
