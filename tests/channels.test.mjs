@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {service} from "../core/service.mjs";
 import {database} from "../core/sqlite.mjs";
@@ -137,7 +138,7 @@ test("silent case receives one language flow at 60 minutes, then read-only statu
   const {url,init}=voice[0];
   assert.equal(url,"https://api.in.exotel.com/v1/Accounts/test01/Calls/connect.json");
   assert.equal(init.body.get("From"),"+919000000001");
-  assert.equal(init.body.get("Url"),"http://my.in.exotel.com/test01/exoml/start_voice/123");
+  assert.equal(init.body.get("Url"),"http://my.exotel.com/test01/exoml/start_voice/123");
   assert.doesNotMatch(init.body.toString(),/TEST1|Anaya|Pune|Wakefit/);
   await sweep(90);
   assert.equal(voice.length,2);
@@ -193,4 +194,36 @@ test("only admins can test the fixed number and no secret reaches their payload"
   await req(path,body,admin,409);
   assert.equal(voice.length,1);
   assert.match(voice[0].init.body.get("Url"),/456$/);
+});
+
+test("sample environment covers model and voice settings with credentials blank",()=>{
+  const file=readFileSync(new URL("../.env.example",import.meta.url),"utf8");
+  const values=Object.fromEntries(file.split(/\r?\n/).filter(l=>/^[A-Z_]+=/.test(l)).map(l=>l.split("=")));
+  for(const key of ["LLM_API_KEY","LLM_MODEL","LLM_ENDPOINT","GROQ_API_KEY","VOICE_START_UTC","VOICE_CONSENTED_TO",
+    "EXOTEL_SID","EXOTEL_KEY","EXOTEL_TOKEN","EXOTEL_CALLER_ID","EXOTEL_FLOW_EN","EXOTEL_FLOW_HI","EXOTEL_FLOW_TA","EXOTEL_FLOW_HINGLISH"])
+    assert.equal(values[key],"",key);
+  assert.equal(values.VOICE_ENABLED,"0");
+  assert.equal(values.LLM_PROVIDER,"off");
+  assert.equal(values.EXOTEL_REGION,"in");
+  assert.equal(values.EXOTEL_FLOW_HOST,"my.exotel.com");
+});
+test("flow host follows the account setting independently of the API region",()=>{
+  const env=settings();
+  assert.match(phoneConfig(env,start).api,/^https:\/\/api\.in\.exotel\.com\//);
+  assert.match(phoneConfig({...env,EXOTEL_FLOW_HOST:"my.in.exotel.com"},start).app,/^http:\/\/my\.in\.exotel\.com\//);
+  assert.equal(phoneConfig({...env,EXOTEL_FLOW_HOST:"external.invalid"},start),null);
+});
+test("a pre-dispatch rejection frees the quota, a provider rejection consumes it",async t=>{
+  let now=start, sent=0;
+  t.mock.method(Date,"now",()=>now);
+  const env=settings();
+  const run=check=>dial(env,"en",check,async()=>{sent++;return new Response("",{status:403})});
+  assert.equal((await run(async()=>false)).status,"blocked");
+  assert.equal((await run(async()=>{throw Error("stale")})).status,"blocked");
+  assert.equal((await run(async()=>{now=start+9*3600000;return true})).status,"blocked");
+  now=start;
+  assert.equal(sent,0);
+  assert.equal((await run(async()=>true)).status,"rejected");
+  assert.equal((await run(async()=>true)).status,"blocked");
+  assert.equal(sent,1);
 });

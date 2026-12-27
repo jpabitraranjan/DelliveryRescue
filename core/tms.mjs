@@ -63,7 +63,8 @@ export function tms(key, db, token, send = fetch, sleep = wait) {
         if (
           (act === "reattempt" &&
             s.next_attempt?.date === body.date &&
-            s.next_attempt?.slot === body.slot) ||
+            typeof s.next_attempt?.slot === "string" &&
+            canonical(s.next_attempt.slot) === canonical(body.slot)) ||
           (act === "opt_out" && s.opted_out) ||
           (act === "prepaid" && s.payment_mode?.toLowerCase() === "prepaid") ||
           (act === "rto" &&

@@ -5,7 +5,7 @@ import { fake } from "../core/demo.mjs";
 import { tms } from "../core/tms.mjs";
 import { database } from "../core/sqlite.mjs";
 import { service } from "../core/service.mjs";
-import { fallback } from "../core/fallback.mjs";
+import { fallback, projectMessage } from "../core/fallback.mjs";
 import { financialRequest } from "../core/intent.mjs";
 import { policy } from "../core/brands.mjs";
 const now = Date.parse("2026-12-23T04:00:00Z");
@@ -346,4 +346,76 @@ test("brand changes are admin-only, scoped, validated and applied on the next tu
     "Needs help",
   );
   assert.equal((await api(p, u, { text: "STOP" })).state, "Opted out");
+});
+
+test("masked prompts preserve contractions, delivery words and negative availability", async () => {
+  for (const quote of ["'", "’"]) {
+    const s = "I can" + quote + "t be home after breakfast";
+    assert.equal(projectMessage(s), "i cant be home after breakfast");
+    assert.equal(projectMessage("I" + quote + "m busy and won" + quote + "t be available"), "im busy and wont be available");
+    const classify = fallback(env, async () => answer({intent:"reattempt",day_offset:1,slot:"morning"}));
+    const {send,c,writes} = chat(undefined, {classify});
+    await send(s);
+    assert(!c.pending);
+    assert.equal(writes.length,0);
+    await send("Tomorrow evening please");
+    assert(c.pending);
+    await send("I won" + quote + "t be home tomorrow evening");
+    assert(!c.pending);
+    await send("yes");
+    assert.equal(writes.length,0);
+  }
+  const words = "morning afternoon evening time busy unavailable online upi refund discount";
+  assert.equal(projectMessage(words),words);
+  assert.doesNotMatch(projectMessage("O’Brien can’t come, a@b.io 560001"),/brien|560001|b.io/);
+});
+test("payment clauses stay out of addresses and PIN-first landmarks survive confirmation", async () => {
+  for (const turns of [
+    ["UPI nahi chal raha, 42 MG Road, near Metro, 560001"],
+    ["Card isn't working, 42 MG Road, 560001, near Metro"],
+    ["42 MG Road", "560001, near Metro"],
+    ["42 MG Road, 560001, Metro के पास"],
+    ["42 MG Road, 560001, Metro அருகில்"],
+  ]) {
+    const {send,c,writes} = chat("ADDRESS_ISSUE");
+    for (const s of turns) await send(s);
+    assert.equal(c.pending?.act,"address_update",turns.join(" / "));
+    assert.equal(writes.length,0);
+    await send("yes");
+    assert.deepEqual(writes[0].body,{line1:"42 MG Road",landmark:"Metro",city:"Bengaluru",pincode:"560001"});
+  }
+});
+test("lost reattempt responses tolerate normalized slots but require the same day and window", async () => {
+  const body={date:"2026-12-24",slot:"morning"};
+  const run = (next_attempt) => tms("test",database(),"scope",async (_,opt)=>{
+    if(opt.method==="POST") throw Error("lost");
+    return Response.json({next_attempt});
+  },async()=>{}).write("QA",{act:"reattempt",key:"one",body});
+  await run({...body,slot:"  MORNING "});
+  await assert.rejects(run({...body,slot:"evening"}),/Unverified/);
+  await assert.rejects(run({...body,date:"2026-12-25"}),/Unverified/);
+});
+
+test("a separate future request supersedes today's unavailability", async () => {
+  for (const s of [
+    "I'm busy today, deliver tomorrow evening",
+    "I’m busy today but please come tomorrow evening",
+    "Aaj busy hoon, kal shaam bhej do",
+    "आज व्यस्त हूँ, कल शाम आना",
+    "இன்று பிஸி, நாளை மாலை வரவும்",
+  ]) {
+    const { c, send, writes } = chat();
+    await send(s);
+    assert.equal(c.pending?.body.date,"2026-12-24",s);
+    assert.equal(c.pending.body.slot,"evening",s);
+    assert.equal(writes.length,0);
+  }
+  for (const s of ["I'm busy today, try this evening", "I am busy tomorrow evening",
+    "I'm busy today, don't deliver tomorrow evening", "I'm busy today, deliver today evening"]) {
+    const { c, send, writes } = chat();
+    await send(s);
+    assert(!c.pending, s);
+    await send("yes");
+    assert.equal(writes.length,0);
+  }
 });

@@ -31,3 +31,5 @@ Run `node --test tests/review.test.mjs` for address and landmark collection, con
 ## Model and call tests
 
 Run `node --test tests/channels.test.mjs`. The suite uses in-memory SQLite, a controlled clock, simulated Exotel, TMS, Groq and Ollama responses, and the actual service routes. It checks opt-out, concurrency, response loss, the 15-day window, the daily limit, permissions, contact mismatch, in-app answer and handoff. It does not verify live carrier delivery, installed speech voices or real-model accuracy.
+
+The release checks also cover apostrophes in masked prompts, unavailable delivery windows, mixed payment and address messages, landmarks after a PIN, and slot comparison after a lost receipt. The channel suite reads the tracked .env.example, checks safe defaults, and distinguishes pre-dispatch blocks from requests that reached the network.

@@ -82,6 +82,13 @@ export const available = (now) =>
     .join(", ");
 // Only discard a rejected relative day when its replacement is explicit.
 export function applyDateCorrection(s) {
+  // Discard today's unavailability only when the customer names a future
+  // day in a separate clause. A time alone could still refer to today.
+  const contrast = s.match(
+    /^(?:i(?:'m|m| am) |main |मैं |நான் )?(?:(?:busy|unavailable|not free|not available) today|(?:today|aaj|आज|இன்று|inniku) (?:i(?:'m|m| am) )?(?:busy|unavailable|व्यस्त|बिजी|பிஸி)(?: hu| hoon| हूँ| hai| தான்)?)(?:\s*[,;।.]\s*|\s+(?:but|so|lekin|पर|ஆனால்)\s+)(.+)$/iu,
+  );
+  if (contrast && /^(?:(?:but|so|please|instead|deliver|come|try|again|on|send|it|for|lekin|पर|ஆனால்)\s+)*(?:tomorrow\b|day after tomorrow\b|kal\b|parso\b|कल|परसों|நாளை|naalai\b)/iu.test(contrast[1]))
+    s = contrast[1];
   return s.replace(
     /^(?:(?:not (?:today|tomorrow)|(?:aaj|kal|parso) nahin?|(?:आज|कल|परसों) नहीं|(?:இன்று|நாளை) வேண்டாம்)[,।\s]+)(?=(?:instead |but )?(?:day after tomorrow|today|tomorrow|kal\b|parso\b|aaj\b|आज|कल|परसों|நாளை|இன்று))/i,
     "",

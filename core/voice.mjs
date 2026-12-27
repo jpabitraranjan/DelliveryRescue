@@ -36,18 +36,22 @@ export function phoneConfig(env, now=Date.now()) {
       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(env.VOICE_START_UTC||"") ||
       !Number.isFinite(start) || !["in","sg"].includes(env.EXOTEL_REGION)) return null;
   const zone = env.EXOTEL_REGION==="in" ? "in." : "";
+  // ExoML flow IDs use the dashboard URL printed in App Bazaar. This is
+  // independent of the regional HTTPS API endpoint that receives the POST.
+  const host = env.EXOTEL_FLOW_HOST || "my.exotel.com";
+  if (!["my.exotel.com", "my.in.exotel.com"].includes(host)) return null;
   const flows = Object.fromEntries(["en","hi","hinglish","ta"]
     .map(l=>[l,env["EXOTEL_FLOW_"+l.toUpperCase()]])
     .filter(([,id])=>/^\d{1,16}$/.test(id||"")));
   if (!Object.keys(flows).length) return null;
   return {phone,flows,start,end,active:now>=start && now<end,
     api:"https://api."+zone+"exotel.com/v1/Accounts/"+sid+"/Calls/",
-    app:"http://my."+zone+"exotel.com/"+sid+"/exoml/start_voice/"};
+    app:"http://"+host+"/"+sid+"/exoml/start_voice/"};
 }
 export function channelSettings(env) {
   return Object.fromEntries([
     "GROQ_API_KEY","LLM_PROVIDER","VOICE_ENABLED","VOICE_START_UTC","VOICE_CONSENTED_TO",
-    "EXOTEL_SID","EXOTEL_REGION","EXOTEL_CALLER_ID","EXOTEL_TOKEN","EXOTEL_KEY",
+    "EXOTEL_SID","EXOTEL_REGION","EXOTEL_FLOW_HOST","EXOTEL_CALLER_ID","EXOTEL_TOKEN","EXOTEL_KEY",
     "EXOTEL_FLOW_EN","EXOTEL_FLOW_HI","EXOTEL_FLOW_HINGLISH","EXOTEL_FLOW_TA"
   ].map(k=>[k,env[k]]));
 }
@@ -78,22 +82,34 @@ export async function dial(env,lang,stillEligible,send=fetch) {
   if(!cfg?.active || !Object.hasOwn(cfg.flows,lang) || !open) return {status:"blocked"};
   const stopKey=await contactId(env,cfg.phone);
   const key="voice-day:"+day;
-  // Consuming the day before dispatch also covers an ambiguous network failure
-  // and overlapping workers. No automatic redial or retry after a timeout.
+  // Reserve atomically, then release only if the provider was never invoked.
   const claim=await env.DB.prepare(
     "INSERT OR IGNORE INTO flags(k,v) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM flags WHERE k=?)"
   ).bind(key,"reserved",stopKey).run();
   if(!claim.meta.changes) return {status:"blocked"};
-  let result={status:"unknown"};
+  let result = {status:"unknown"};
+  let dispatched = false;
   try {
-    if (!(await stillEligible()) || !clock(Date.now()).open || Date.now()>=cfg.end ||
-        await env.DB.prepare("SELECT 1 FROM flags WHERE k=?").bind(stopKey).first())
-      result={status:"blocked"};
-    else result=await provider(env,cfg,"connect.json",new URLSearchParams({
-      From:cfg.phone,CallerId:env.EXOTEL_CALLER_ID,Url:cfg.app+cfg.flows[lang],
-      CallType:"trans",TimeLimit:"45",TimeOut:"20",
-    }),send);
-  } catch { /* An accepted call may have lost its response. */ }
+    const eligible = await stillEligible();
+    const stopped = await env.DB.prepare("SELECT 1 FROM flags WHERE k=?").bind(stopKey).first();
+    const at = Date.now();
+    if (!eligible || stopped || !clock(at).open || clock(at).day !== day ||
+        at < cfg.start || at >= cfg.end) return {status:"blocked"};
+    const body = new URLSearchParams({
+      From:cfg.phone, CallerId:env.EXOTEL_CALLER_ID, Url:cfg.app+cfg.flows[lang],
+      CallType:"trans", TimeLimit:"45", TimeOut:"20",
+    });
+    result = await provider(env,cfg,"connect.json",body,(...args) => {
+      dispatched = true;
+      return send(...args);
+    });
+  } catch {
+    if (!dispatched) return {status:"blocked"};
+    // A timeout can mean that Exotel accepted the call. Never redial.
+  } finally {
+    if (!dispatched)
+      await env.DB.prepare("DELETE FROM flags WHERE k=? AND v='reserved'").bind(key).run();
+  }
   await env.DB.prepare("UPDATE flags SET v=? WHERE k=?").bind(result.status,key).run();
   return result;
 }

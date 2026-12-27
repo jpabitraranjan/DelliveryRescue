@@ -10,7 +10,7 @@ For a quick demo, use Admin → Demo people in two tabs. Pick Nitin and Anil to 
 
 ## Voice demo
 
-Open Admin → AI & voice, select a language, choose Try incoming call and answer it. This browser exercise costs no phone credits. See [the pilot guide](voice-and-model.md) for a real phone test.
+Open Admin → AI & voice, select a language, choose Try incoming call and answer it. This browser exercise costs no phone credits. The Exotel pilot can call one verified device once per IST day during a 15-day window. It plays a one-way reminder. Scheduling and cancellation stay in the authenticated chat. See [the pilot guide](voice-and-model.md) for a real phone test.
 
 ## Wrong booking role-play
 

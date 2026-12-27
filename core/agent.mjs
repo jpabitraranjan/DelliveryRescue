@@ -237,6 +237,11 @@ function address(text, a, city) {
   let part = text
     .split(/(?:pin\s*(?:code)?|पिनकोड|பின்கோடு|\b\d{5,7}\b)/i)[0]
     .replace(/[ ,.:]+$/, "");
+  // A landmark may follow a PIN, including on a separate correction turn.
+  // Keep unrelated text after the PIN out of the address.
+  const suffix = pin ? text.slice(text.indexOf(pin) + pin.length).replace(/^[\s,.:;-]+/, "") : "";
+  if (/^(?:near(?:by)?|opposite|behind|beside|next to|landmark|पास में|அருகே)[\s:-]|(?:ke paas|ke pass|के पास|அருகில்|arugil)$/i.test(suffix))
+    part = [part, suffix].filter(Boolean).join(", ");
   let m =
     part.match(
       /(?:^|,\s*|\s+)(?:near(?:by)?|opposite|behind|beside|next to|landmark|पास में|அருகே)\s*[:\-]?\s+(.+)$/i,
@@ -539,7 +544,7 @@ export async function turn(c, text, io, now = Date.now()) {
   }
   s = applyDateCorrection(s);
   if (
-    /not tomorrow|not today|don't deliver|not in the|don't reschedule|do not deliver|नहीं आना/.test(
+    /not tomorrow|not today|don'?t deliver|not in the|don'?t reschedule|do not deliver|नहीं आना/.test(
       s,
     )
   ) {
@@ -596,10 +601,14 @@ export async function turn(c, text, io, now = Date.now()) {
       c.reason,
     ) || !!c.fields;
   // Contact details must not become a street or a PIN.
-  const addressText = text
+  // Strip the declined payment clause before collecting address fields.
+  const addressInput = payment === "decline"
+    ? text.split(/[,;।\n]+/).filter(part => paymentIntent(part.trim().toLowerCase()) !== "decline").join(", ").trim()
+    : text;
+  const addressText = addressInput
     .replace(/\S+@\S+|(?:\+?91[ -]?)?(?:[0-9०-९௦-௯][ -]?){9,}[0-9०-९௦-௯]/gu, "")
     .trim();
-  const addressTurn = collectingAddress(c, addressText.toLowerCase());
+  const addressTurn = !!addressText && collectingAddress(c, addressText.toLowerCase());
   let parsed =
     addressMarker.test(s) ||
     (addressTurn &&
@@ -610,6 +619,10 @@ export async function turn(c, text, io, now = Date.now()) {
       ? {}
       : parseSchedule(s, now, scheduling);
   let { date, slot, issue } = selected || parsed;
+  if ((date || slot) && /\b(?:(?:can'?t|cannot|won'?t|couldn'?t|will not|not) (?:be |make it |get )?(?:home|there|available|free|accept|receive|collect|take delivery)|busy|unavailable|(?:won'?t|doesn'?t|will not) work (?:for me|on))\b/.test(s)) {
+    c.offers = [];
+    issue = "clarify";
+  }
   const timed = wantingTimes(s) || followUp;
   if (timed && !selected && (!date || !slot) && !issue) {
     let q = parseSchedule(s, now, false);
@@ -683,7 +696,6 @@ export async function turn(c, text, io, now = Date.now()) {
     c.fields = {};
     return ask("clarify");
   }
-  if (payment === "decline") return reply("change");
   if (addressTurn) {
     if (!io.allowed.includes("address_update")) return human();
     let a = (c.addr = address(addressText, c.addr || {}, c.city));
@@ -711,6 +723,7 @@ export async function turn(c, text, io, now = Date.now()) {
       [a.line1, a.landmark, a.city, a.pincode].join(", "),
     );
   }
+  if (payment === "decline") return reply("change");
   let intent = predict(s);
   if (intent === "human") return human();
   if (intent === "rto")

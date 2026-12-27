@@ -1,4 +1,4 @@
-# Rescue Desk v6
+# Rescue Desk v8
 
 The application separates order access, customer accounts, support work and administration. All roles are checked by the API on every request. The hosted edition uses React, Vinext and D1. The standalone edition includes the compiled browser bundle, Node.js server and SQLite adapter. Both share the same application service and agent.
 
@@ -48,7 +48,7 @@ As an administrator, choose a dataset and open Brands. Save the tone, permitted 
 
 ## Optional classifier
 
-Open **Admin → AI & voice** to preview an incoming call. See the [15-day pilot guide](docs/voice-and-model.md) for the Qwen3 1.7B local setup, the Groq free-tier preset and optional Exotel phone calls.
+Open **Admin → AI & voice** to preview an incoming call. The tracked `.env.example` lists all model and voice settings. Both are off by default. Extract into an empty folder and preserve dotfiles when copying. The template contains 26 settings. See the [15-day pilot guide](docs/voice-and-model.md) for the Qwen3 1.7B local setup, the Groq free-tier preset and optional Exotel phone calls.
 
 Local parsing runs first. For a custom provider, configure three server variables. Set `LLM_API_KEY`, `LLM_MODEL` and `LLM_ENDPOINT` (the full HTTPS Chat Completions URL). The provider must support JSON mode and return JSON text in `choices[0].message.content`. Provider charges may apply. Leave the variables unset for the offline demo.
 
