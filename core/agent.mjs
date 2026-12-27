@@ -1,3 +1,15 @@
+import {
+  line,
+  privateQuery,
+  cancelling,
+  negative,
+  wantingTimes,
+  statusQuery,
+  choice,
+  offer,
+  extra,
+} from "./dialogue.mjs";
+import { slotName, same } from "./dispatch.mjs";
 import { policy } from "./brands.mjs";
 import { say } from "./copy.mjs";
 export const actions = {
@@ -35,6 +47,7 @@ export function openCase(e, now = Date.now()) {
     lang: e.customer.preferred_language || "en",
     reason: e.reason_code,
     city: e.address.city,
+    pin: e.address.pincode,
     amount: e.cod_amount,
     attempt: e.attempt_no,
     item: e.items?.[0]?.name || "Parcel",
@@ -91,7 +104,7 @@ const examples = {
   rto: [
     "return the package",
     "send it back",
-    "cancel my parcel",
+
     "i did not place this order",
     "wapas bhej do",
     "नहीं मंगाया",
@@ -160,12 +173,12 @@ function language(s, current) {
   if (/[\u0b80-\u0bff]/.test(s)) return "ta";
   if (/[\u0900-\u097f]/.test(s)) return "hi";
   if (
-    /\b(ha+n?|sahi|theek|hai|kya|kal|parso|shaam|sham|dopahar|baje|ravivar|reviver|kari(y|e)e|subah|bhej|karo|chahiye|tha|nahi|bhai|aaj|kardo|mujhe)\b/i.test(
+    /\b(kab|kb|sakte|kitne|aoge|kahan|ha+n?|sahi|theek|hai|kya|kal|parso|shaam|sham|dopahar|baje|ravivar|reviver|kari(y|e)e|subah|bhej|karo|chahiye|tha|nahi|bhai|aaj|kardo|mujhe)\b/i.test(
       s,
     )
   )
     return "hinglish";
-  return /\b(the|please|tomorrow|want|can you|my|i am|deliver|sorry i)\b/i.test(
+  return /\b(when|what|available|the|please|tomorrow|want|can you|my|i am|deliver|sorry i)\b/i.test(
     s,
   )
     ? "en"
@@ -201,7 +214,16 @@ export async function turn(c, text, io, now = Date.now()) {
   if (c.state === "Opted out") return;
   const event = (t) => add(c, "event", t, now),
     reply = (k, v) => add(c, "agent", say(c, k, v), now);
+  const tell = (k) => add(c, "agent", line(c, k), now);
+  const show = async (options = {}) => {
+    c.invite = false;
+    c.state = "Active";
+    add(c, "agent", await offer(c, io, now, options), now);
+    if (c.state === "Needs help") event("Availability requires support");
+  };
   const human = () => {
+    c.pending = null;
+    c.offers = [];
     c.state = "Needs help";
     c.due = null;
     event("Assigned to operations");
@@ -226,9 +248,22 @@ export async function turn(c, text, io, now = Date.now()) {
     );
     c.job = { act, body, key: crypto.randomUUID(), value };
     try {
+      if (
+        act === "reattempt" &&
+        io.slots &&
+        !(await io.slots()).some((w) => same(w, body))
+      ) {
+        c.job = null;
+        return show({ why: "other" });
+      }
       await io.write(c.job);
       complete(c, now);
-    } catch {
+    } catch (err) {
+      if (err.message === "slot lost") {
+        c.job = null;
+        return show({ why: "other" });
+      }
+      if (err.message === "conflict") throw err;
       event("Write unverified · review required");
       if (act !== "opt_out") human();
     }
@@ -240,10 +275,66 @@ export async function turn(c, text, io, now = Date.now()) {
   add(c, "customer", text, now);
   c.due = null;
   if (requestsHuman(s)) c.humanRequests = (c.humanRequests || 0) + 1;
-  if (c.state === "Human" || c.state === "Needs help") return;
-  c.lang = language(s, c.lang);
+  if (!c.manualLang) {
+    let next = language(s, c.lang);
+    if (
+      c.state === "Human" &&
+      next !== c.lang &&
+      !io.assigneeLanguages?.includes(next)
+    ) {
+      c.state = "Needs help";
+      delete c.assignee;
+      event("Language changed · rerouted");
+      add(c, "agent", line({ lang: next }, "wait"), now);
+    }
+    c.lang = next;
+  }
+  const queued = c.state === "Human" || c.state === "Needs help";
+  if (negative(s)) {
+    c.pending = null;
+    if (c.cancelRequested) {
+      delete c.cancelRequested;
+      event("Cancellation withdrawn");
+      return tell("withdraw");
+    }
+    if (!queued) {
+      if (c.state === "Confirming") c.state = "Active";
+      return reply("change");
+    }
+    return;
+  }
+  if (cancelling(s)) {
+    if (c.outcome === "rto") return reply("returned");
+    c.pending = null;
+    c.offers = [];
+    c.fields = {};
+    c.cancelRequested = true;
+    c.cancelAt = now;
+    if (c.state !== "Human") c.state = "Needs help";
+    event("Cancellation requested · operator review required");
+    return tell("cancel");
+  }
+  if (queued) {
+    if (c.state === "Needs help" && (requestsHuman(s) || wantingTimes(s)))
+      tell("wait");
+    return;
+  }
+  if (privateQuery(s)) {
+    c.pending = null;
+    c.offers = [];
+    if (c.state === "Confirming") c.state = "Active";
+    c.invite = true;
+    return tell("private");
+  }
   if (!policy(c.brand).languages.includes(c.lang)) return human();
   if (["Resolved", "Closed"].includes(c.state)) {
+    if (c.booking && (statusQuery(s) || wantingTimes(s)))
+      return add(
+        c,
+        "agent",
+        line(c, "booked") + slotName(c, c.booking.body),
+        now,
+      );
     if (/^(yes|ok|thanks|thank you|haan|हाँ|ஆம்)[.! ]*$/.test(s)) return;
     return human();
   }
@@ -278,6 +369,18 @@ export async function turn(c, text, io, now = Date.now()) {
     )
   )
     return finish(c.pending);
+  const selected =
+    choice(s, c.offers) ||
+    (c.offers?.length === 1 &&
+    /^(yes|okay|ok|sure|haan|हाँ|जी|சரி|ஆம்)[.! ]*$/.test(s)
+      ? c.offers[0]
+      : undefined);
+  const wasOffered = c.offers || [];
+  const followUp =
+    c.invite &&
+    /^(yes|ok|please|sure|haan|ha|हाँ|हां|जी|சரி|ஆம்)[.! ]*$/.test(s);
+  c.invite = false;
+  if (!extra(s) || selected) c.offers = [];
   const editing = c.pending?.act === "reattempt";
   c.pending = null;
   if (/^(no|nope|nahi|nahin|नहीं|இல்லை)[.! ।]*$/.test(s)) {
@@ -302,7 +405,7 @@ export async function turn(c, text, io, now = Date.now()) {
   if (/don't (cancel|return)|do not (cancel|return)|cancel mat|रद्द मत/.test(s))
     return reply("change");
   if (
-    /cancel|return (it|this|my|the|to)|send (it )?back|never ordered|did(n't| not) order|don'?t want|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|ऑर्डर नहीं|ரத்து|வேண்டாம்|திருப்பி/.test(
+    /return (it|this|my|the|to)|send (it )?back|never ordered|did(n't| not) order|don'?t want|nahi chahiye|wapas|नहीं चाहिए|रद्द|वापस|ऑर्डर नहीं|ரத்து|வேண்டாம்|திருப்பி/.test(
       s,
     )
   )
@@ -330,6 +433,51 @@ export async function turn(c, text, io, now = Date.now()) {
     c.fields = {};
     return reply("change");
   }
+  if (
+    /^(hi|hey|hello|help|namaste|what can you do|नमस्ते|வணக்கம்)[ .!?]*$/i.test(
+      s,
+    )
+  ) {
+    c.invite = true;
+    return tell("intro");
+  }
+  if (
+    /^(thanks|thank you|shukriya|dhanyavad|धन्यवाद|शुक्रिया|நன்றி)[.! ।]*$/.test(
+      s,
+    )
+  )
+    return tell("thanks");
+  if (
+    /how much|cod amount|kitne (?:paise|rup)|kitna (?:paisa|dena)|कितने पैसे|कितने रुपए|कितना भुगतान|எவ்வளவு/.test(
+      s,
+    ) &&
+    Number(c.amount) > 0
+  ) {
+    return add(
+      c,
+      "agent",
+      line(c, "cod") + Number(c.amount).toLocaleString("en-IN"),
+      now,
+    );
+  }
+  if (
+    /why.*(?:fail|miss|deliver|come|attempt)|what happened|kyu|kyon|क्यों|ஏன்/.test(
+      s,
+    )
+  ) {
+    tell("failed");
+    return reply(c.reason);
+  }
+  if (
+    /^(?:help me|menu|what can i do|kya kar sakte hai|क्या कर सकता हूँ|உதவி)[?.! ]*$/.test(
+      s,
+    )
+  )
+    return tell("options");
+  if (statusQuery(s)) {
+    tell("status");
+    return show();
+  }
   const scheduling =
     ["CUSTOMER_NOT_REACHABLE", "FUTURE_DELIVERY_REQUESTED"].includes(
       c.reason,
@@ -339,11 +487,49 @@ export async function turn(c, text, io, now = Date.now()) {
   )
     ? {}
     : parseSchedule(s, now, scheduling);
-  let { date, slot, issue } = parsed;
+  let { date, slot, issue } = selected || parsed;
+  const timed = wantingTimes(s) || followUp;
+  if (
+    timed &&
+    !selected &&
+    (!date || !slot) &&
+    (!issue || issue === "clarify")
+  ) {
+    let q = parseSchedule(s, now, false);
+    return show({
+      date: q.date,
+      slot: q.slot,
+      more: extra(s),
+      early: /earliest|soonest|सबसे पहले|jaldi|விரைவாக/.test(s),
+      why: /exact|precise|पक्का समय|சரியான/.test(s) ? "exact" : undefined,
+    });
+  }
+  if (!selected && wasOffered.length && extra(s) && !date && !slot && !issue)
+    return show({ more: true });
+  if (
+    wasOffered.length &&
+    /^(?:yes|ok|okay|haan|हाँ|ஆம்|சரி)[!. ।]*$/.test(s) &&
+    !selected
+  ) {
+    return show({ date: c.fields?.date, slot: c.fields?.slot });
+  }
+  if (wasOffered.length && slot && !date) {
+    let candidate = wasOffered.filter((w) => w.slot === slot);
+    if (candidate.length === 1) date = candidate[0].date;
+  }
+  if (wasOffered.length && date && !slot) {
+    let candidate = wasOffered.filter((w) => w.date === date);
+    if (candidate.length === 1) slot = candidate[0].slot;
+  }
   const ask = (k, d) => add(c, "agent", prompt(c, k, d), now);
   if (issue) {
     c.fields = {};
     delete c.editing;
+    if (io.slots && issue !== "clarify") {
+      const open = await io.slots();
+      if (!open.length) return show();
+      return ask(issue, [...new Set(open.map((w) => w.date))].join(", "));
+    }
     return ask(issue, available(now));
   }
   if (date || slot) {
@@ -354,13 +540,17 @@ export async function turn(c, text, io, now = Date.now()) {
       c.fields = {};
       return ask("range", available(now));
     }
+    if ((!f.date || !f.slot) && io.slots)
+      return show({ date: f.date, slot: f.slot });
     if (!f.date) return ask("when");
     if (!f.slot) return ask("which", f.date);
+    if (io.slots && !(await io.slots()).some((w) => same(w, f)))
+      return show({ why: "other" });
     delete c.editing;
     return propose(
       "reattempt",
       { date: f.date, slot: f.slot, note: "Customer confirmed via chat" },
-      f.date + " · " + say(c, f.slot),
+      slotName(c, f),
     );
   }
   if (
@@ -407,11 +597,28 @@ export async function turn(c, text, io, now = Date.now()) {
   if (intent === "prepaid") return propose("prepaid", { mode: "prepaid" });
   if (intent === "close_politely") c.state = "Closed";
   if (intent === "redirect" && /^(yes|haan|हाँ|ஆம்)/.test(s)) intent = "slot";
+  if (intent === "slot") return show();
+  if (intent === "redirect") {
+    if (c.missed) {
+      c.missed = 0;
+      return human();
+    }
+    c.outcome = "redirect";
+    c.missed = 1;
+    c.invite = true;
+    return tell("intro");
+  }
   c.outcome = intent;
   reply(intent);
 }
 export function complete(c, now = Date.now()) {
   const { act, value } = c.job;
+  if (act === "reattempt") c.booking = c.job;
+  if (act === "rto") {
+    delete c.cancelRequested;
+    delete c.booking;
+  }
+  c.offers = [];
   c.outcome = act;
   c.state = act === "opt_out" ? "Opted out" : "Resolved";
   c.job = null;

@@ -6,16 +6,27 @@ export default function Customer({ api, id }) {
     [msg, type] = useState(""),
     [error, fail] = useState(""),
     [busy, send] = useState(false);
-  const log = useRef(null);
-  async function load(text) {
+  const log = useRef(null),
+    pending = useRef(false),
+    seq = useRef(0);
+  async function load(text, language) {
+    if (pending.current) return;
+    pending.current = !!(text || language);
+    const n = ++seq.current;
     try {
-      let d = await api("orders/" + id + "/chat", text ? { text } : undefined);
+      let d = await api(
+        "orders/" + id + "/chat",
+        language ? { language } : text ? { text } : undefined,
+      );
+      if (seq.current !== n) return;
       set(d);
       fail("");
       if (text) type("");
     } catch (e) {
       if (e.status === 403 || e.status === 401) set(null);
       fail(e.message);
+    } finally {
+      if (seq.current === n) pending.current = false;
     }
   }
   useEffect(() => {
@@ -25,36 +36,93 @@ export default function Customer({ api, id }) {
   }, [id]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [data?.events.length]);
+  }, [data?.events.length, data?.offers?.length]);
+  const l = Math.max(0, ["en", "hinglish", "hi", "ta"].indexOf(data?.lang));
+  const ask = [
+    "When can you come?",
+    "Kab aa sakte hai?",
+    "कब आ सकते हैं?",
+    "எப்போது வர முடியும்?",
+  ][l];
+  async function quick(text, language) {
+    if (busy) return;
+    send(true);
+    await load(text, language);
+    send(false);
+  }
   return (
     <div className="phone">
       <div className="chathead">
         <Boxes />
         <div>
           <h2>Dellivery</h2>
-          <span>{data?.brand} · Delivery support</span>
+          <span>
+            {data?.brand} ·{" "}
+            {data?.state === "Human" ? "Live support" : "Delivery support"}
+          </span>
         </div>
+        {data && (
+          <select
+            aria-label="Chat language"
+            className="chatlang"
+            disabled={
+              busy || ["Resolved", "Closed", "Opted out"].includes(data.state)
+            }
+            value={data.language}
+            onChange={(e) => quick(null, e.target.value)}
+          >
+            <option value="auto">Auto · {data.lang.toUpperCase()}</option>
+            <option value="en">English</option>
+            <option value="hi">हिन्दी</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="ta">தமிழ்</option>
+          </select>
+        )}
       </div>
       {data &&
         !["Opted out", "Human", "Closed", "Resolved"].includes(data.state) && (
-          <button
-            className="handoff"
-            disabled={busy}
-            onClick={() =>
-              load(
+          <div className="assist">
+            {data.state !== "Needs help" && (
+              <button disabled={busy} onClick={() => quick(ask)}>
                 {
-                  hi: "कर्मचारी से बात करनी है",
-                  ta: "மனித உதவியாளர் வேண்டும்",
-                  hinglish: "Insaan se baat karni hai",
-                  en: "I want to talk to a person",
-                }[data.lang],
-              )
-            }
-          >
-            {data.state === "Needs help"
-              ? "Waiting for support · ask again"
-              : "Talk to a person"}
-          </button>
+                  [
+                    "Check slots",
+                    "Slots dekhein",
+                    "समय देखें",
+                    "நேரம் பார்க்க",
+                  ][l]
+                }
+              </button>
+            )}
+            <button
+              className="handoff"
+              disabled={busy}
+              onClick={() =>
+                quick(
+                  {
+                    hi: "कर्मचारी से बात करनी है",
+                    ta: "மனித உதவியாளர் வேண்டும்",
+                    hinglish: "Insaan se baat karni hai",
+                    en: "I want to talk to a person",
+                  }[data.lang],
+                )
+              }
+            >
+              {data.state === "Needs help"
+                ? [
+                    "Waiting for support · ask again",
+                    "Support ka intezaar · phir poochhein",
+                    "टीम का इंतज़ार · फिर पूछें",
+                    "காத்திருக்கிறோம் · மீண்டும் கேளுங்கள்",
+                  ][l]
+                : [
+                    "Talk to a person",
+                    "Agent se baat karein",
+                    "कर्मचारी से बात करें",
+                    "உதவியுடன் பேச",
+                  ][l]}
+            </button>
+          </div>
         )}
       <div className="thread" ref={log}>
         {data?.events.map((e, i) => (
@@ -69,6 +137,35 @@ export default function Customer({ api, id }) {
             </time>
           </div>
         ))}
+        {data?.state === "Confirming" && (
+          <section className="choices inlineChoices">
+            {[
+              ["Yes", "Haan", "हाँ", "ஆம்"],
+              ["No", "Nahi", "नहीं", "இல்லை"],
+            ].map((values) => (
+              <button
+                key={values[l]}
+                disabled={busy}
+                onClick={() => quick(values[l])}
+              >
+                {values[l]}
+              </button>
+            ))}
+          </section>
+        )}
+        {data?.offers?.length > 0 && (
+          <section className="choices">
+            {data.offers.map((v, i) => (
+              <button
+                disabled={busy}
+                key={v}
+                onClick={() => quick(String(i + 1))}
+              >
+                {i + 1} · {v}
+              </button>
+            ))}
+          </section>
+        )}
       </div>
       {error && <div className="error">{error}</div>}
       {data?.state === "Opted out" ? (
@@ -86,7 +183,9 @@ export default function Customer({ api, id }) {
         >
           <input
             aria-label="Message"
-            placeholder="Message"
+            placeholder={
+              ["Message", "Message likhein", "संदेश लिखें", "செய்தி"][l]
+            }
             maxLength={2000}
             value={msg}
             onChange={(e) => type(e.target.value)}

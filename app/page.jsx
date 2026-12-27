@@ -253,6 +253,7 @@ function Desk({ api, user, exit }) {
   const filtered = cases.filter(
     (x) =>
       (filter === "All" ||
+        (filter === "Cancellation" && x.cancelRequested) ||
         (filter === "Long" && x.long) ||
         (filter === "Repeated" && x.requests >= 2) ||
         (filter === "Open" && !terminal(x)) ||
@@ -289,12 +290,24 @@ function Desk({ api, user, exit }) {
       setCases(
         d.cases.sort(
           (a, b) =>
+            Number(b.cancelRequested) - Number(a.cancelRequested) ||
+            Number(b.state === "Needs help") -
+              Number(a.state === "Needs help") ||
             (b.requests >= 2) - (a.requests >= 2) ||
-            Number(b.long) - Number(a.long),
+            Number(b.long) - Number(a.long) ||
+            Number(b.aged) - Number(a.aged),
         ),
       );
       setLoaded(true);
 
+      if (
+        current.current &&
+        !d.cases.some((row) => row.id === current.current)
+      ) {
+        current.current = null;
+        setC(null);
+        setInput("");
+      }
       if (!current.current && d.cases.length)
         await choose(d.cases[0].id, false);
       else if (current.current && !running.current)
@@ -332,13 +345,13 @@ function Desk({ api, user, exit }) {
   useEffect(() => {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [c?.id, c?.events.length, screen]);
-  async function act(action, text) {
+  async function act(action, text, fields = {}) {
     if (busy || !c) return;
     running.current = true;
     setBusy(true);
     setError("");
     try {
-      let row = await api("cases/" + c.id, { action, text });
+      let row = await api("cases/" + c.id, { action, text, ...fields });
       if (current.current === c.id) {
         setC(row);
         setInput("");
@@ -379,7 +392,11 @@ function Desk({ api, user, exit }) {
             ))}
           </nav>
           <div className="spacer" />
-          <small>{user.label} · Support</small>
+          <small>
+            {user.label} ·{" "}
+            {user.languages?.map((l) => langs[l]).join(" / ") ||
+              "Ask admin to set languages"}
+          </small>
           <button onClick={exit}>Sign out</button>
         </div>
       </header>
@@ -387,6 +404,21 @@ function Desk({ api, user, exit }) {
         <div className="heading">
           <h1>{screen === "Inbox" ? "Delivery inbox" : "Analytics"}</h1>
           <div className="spacer" />
+          {cases.some((x) => x.cancelRequested) && (
+            <button
+              className="outline urgent"
+              role="status"
+              onClick={() => {
+                setScreen("Inbox");
+                setFilter(filter === "Cancellation" ? "All" : "Cancellation");
+                setMobile("list");
+                setQuery("");
+                setWhy("");
+              }}
+            >
+              Cancellation · {cases.filter((x) => x.cancelRequested).length}
+            </button>
+          )}
           <button
             className="outline"
             onClick={() => setFilter(filter === "Long" ? "All" : "Long")}
@@ -463,11 +495,13 @@ function Desk({ api, user, exit }) {
                   </button>
                 ))}
               </div>
-              {["Long", "Repeated"].includes(filter) && (
+              {["Long", "Repeated", "Cancellation"].includes(filter) && (
                 <button className="reset" onClick={() => setFilter("All")}>
-                  {filter === "Long"
-                    ? "6+ customer messages"
-                    : "2+ requests for a person"}{" "}
+                  {filter === "Cancellation"
+                    ? "Cancellations"
+                    : filter === "Long"
+                      ? "6+ customer messages"
+                      : "2+ requests for a person"}{" "}
                   <X />
                 </button>
               )}
@@ -488,6 +522,12 @@ function Desk({ api, user, exit }) {
                       <span className={"reason r" + reasons.indexOf(x.reason)}>
                         {reason(x.reason)}
                       </span>
+                      {x.cancelRequested && (
+                        <span className="reason r3">Cancellation</span>
+                      )}
+                      {x.aged && !terminal(x) && (
+                        <span className="reason r2">24h+</span>
+                      )}
                       {x.requests > 0 && (
                         <span className="reason r1">Human ×{x.requests}</span>
                       )}
@@ -538,7 +578,12 @@ function Desk({ api, user, exit }) {
                     <div className="spacer" />
                     {!locked && (
                       <button
-                        disabled={busy || (human && c.assigned && c.unverified)}
+                        disabled={
+                          busy ||
+                          (human &&
+                            c.assigned &&
+                            (c.unverified || c.cancelRequested))
+                        }
                         className="outline"
                         onClick={() =>
                           act(human && c.assigned ? "release" : "take")
@@ -589,6 +634,21 @@ function Desk({ api, user, exit }) {
                     )}
                   </div>
                   <div className="composer">
+                    {c.cancelRequested && (
+                      <p className="danger" role="alert">
+                        Customer requested cancellation · review before
+                        returning to sender.
+                      </p>
+                    )}
+                    {human && c.assigned && !c.unverified && (
+                      <Commands
+                        key={c.id + "-" + c.revision}
+                        c={c}
+                        api={api}
+                        act={act}
+                        busy={busy}
+                      />
+                    )}
                     {c.unverified && (
                       <p role="alert">
                         Write unverified. Escalate to operations.
@@ -701,5 +761,71 @@ function Desk({ api, user, exit }) {
         )}
       </main>
     </>
+  );
+}
+
+function Commands({ c, api, act, busy }) {
+  const [rows, set] = useState(null),
+    [msg, fail] = useState("");
+  async function fetchSlots() {
+    try {
+      let d = await api("cases/" + c.id, { action: "slots" });
+      set(d.slots);
+      fail(
+        d.slots.length
+          ? ""
+          : "No available windows. Ask dispatch to check readiness.",
+      );
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  function confirm(action, w) {
+    const title = w
+      ? "Schedule " + w.date + " " + w.slot + " IST"
+      : "Cancel delivery and return the parcel to the sender";
+    if (
+      window.confirm(
+        title +
+          "? Confirm you have checked the customer’s consent in this chat.",
+      )
+    )
+      act(action, undefined, { ...w, revision: c.revision, confirm: true });
+  }
+  return (
+    <div className="commands">
+      {c.cancelRequested ? (
+        <button
+          className="danger"
+          disabled={busy}
+          onClick={() => confirm("cancel")}
+        >
+          Cancel delivery · return to sender
+        </button>
+      ) : (
+        <>
+          <button disabled={busy} onClick={fetchSlots}>
+            <CalendarDays /> {rows ? "Refresh times" : "Schedule delivery"}
+          </button>
+          {rows?.length > 0 && (
+            <select
+              value=""
+              aria-label="Manual scheduling"
+              onChange={(e) => confirm("schedule", rows[+e.target.value])}
+            >
+              <option disabled value="">
+                Choose a slot
+              </option>
+              {rows.map((w, i) => (
+                <option key={i} value={i}>
+                  {w.date} · {w.slot} IST
+                </option>
+              ))}
+            </select>
+          )}
+          {msg && <small>{msg}</small>}
+        </>
+      )}
+    </div>
   );
 }

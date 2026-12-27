@@ -1,3 +1,7 @@
+import { demoPeople, stats } from "./operations.mjs";
+import { dispatch, aged, same, slotName } from "./dispatch.mjs";
+import { line, offer } from "./dialogue.mjs";
+import { policy } from "./brands.mjs";
 import {
   openCase,
   valid,
@@ -91,6 +95,8 @@ function summary(c) {
     name: brand + " · " + c.awb.slice(-5),
     turns,
     requests: c.humanRequests || 0,
+    cancelRequested: !!c.cancelRequested,
+    aged: aged(c, Date.now()),
     long: turns >= 6,
     preview: c.events.filter((e) => e.role !== "event").at(-1)?.text,
     contacted: c.events.some((e) => e.role === "agent"),
@@ -211,6 +217,9 @@ async function handle(req, env) {
     state: c.state,
     brand: c.brand,
     lang: c.lang,
+    offers:
+      c.state === "Active" ? (c.offers || []).map((w) => slotName(c, w)) : [],
+    language: c.manualLang ? c.lang : "auto",
     events: c.events.filter((e) => e.role !== "event"),
   });
   const masked = (c) => ({
@@ -218,6 +227,7 @@ async function handle(req, env) {
     events: c.events,
     assigned: c.assignee === user.id,
     unverified: !!c.job,
+    revision: c.rev,
   });
   async function seedDemo() {
     if (await flag("demo-enabled")) return;
@@ -231,6 +241,70 @@ async function handle(req, env) {
       ),
     );
     await set("demo-enabled", "1");
+  }
+  async function people() {
+    if (await flag("people-v3")) return;
+    await seedDemo();
+    const { cases, profiles } = await demoPeople();
+    const batch = await Promise.all(cases.map((c) => insert(c, "demo")));
+    for (const p of profiles) {
+      const token = (
+        await digest(JSON.stringify([env.DATA_SECRET, "demo-v3", p.profile]))
+      ).slice(0, 48);
+      const g = {
+        ...p,
+        source: "demo",
+        id: crypto.randomUUID(),
+        expires: Date.now() + 30 * 86400000,
+      };
+      batch.push(
+        sql(
+          "INSERT OR IGNORE INTO flags(k,v) VALUES(?,?)",
+          "grant:" + (await digest(token)),
+          JSON.stringify(g),
+        ),
+      );
+    }
+    batch.push(sql("INSERT OR IGNORE INTO flags(k,v) VALUES('people-v3','1')"));
+    await db.batch(batch);
+  }
+  const speaks = (c) => user?.languages?.includes(c.lang);
+  const plan = dispatch(sql, tenant);
+  async function caseRows() {
+    let cases = [],
+      after = "";
+    for (;;) {
+      const rows = (
+        await sql(
+          "SELECT id,data,rev FROM cases WHERE tenant=? AND id>? ORDER BY id LIMIT 100",
+          tenant,
+          after,
+        ).all()
+      ).results;
+      for (let row of rows) {
+        const c = await load(row);
+        if (staff && !speaks(c)) continue;
+        let brief = summary(c);
+        if (admin) {
+          brief.owner = c.assignee;
+          brief.city = c.city;
+          brief.awb = c.awb;
+          delete brief.preview;
+        }
+        cases.push(brief);
+      }
+      if (rows.length < 100) break;
+      after = rows.at(-1).id;
+    }
+    return cases.sort((a, b) => b.updated - a.updated);
+  }
+  async function grants() {
+    return (
+      await sql("SELECT v FROM flags WHERE k LIKE 'grant:%'").all()
+    ).results
+      .map((r) => JSON.parse(r.v))
+      .filter((g) => g.role !== "admin" && g.expires > Date.now())
+      .map(cleanGrant);
   }
   async function resolveOrders(t, awbs) {
     if (t === "demo") await seedDemo();
@@ -250,6 +324,71 @@ async function handle(req, env) {
     return orders;
   }
   if (admin) {
+    await people();
+    if (path === "admin/profile" && post) {
+      const profile = (await grants()).find(
+        (g) => g.profile && g.id === body.id && g.source === "demo",
+      );
+      if (!profile) return deny();
+      return response({
+        code: (
+          await digest(
+            JSON.stringify([env.DATA_SECRET, "demo-v3", profile.profile]),
+          )
+        ).slice(0, 48),
+      });
+    }
+    if (path === "admin/metrics" && !post) {
+      const active = await caseRows();
+      let orders = await catalog(mode);
+      if (["demo", "live"].includes(mode)) orders = active;
+      const team = (await grants()).filter(
+        (g) => g.role === "support" && g.source === mode,
+      );
+      return response(stats(active, orders, team));
+    }
+    if (path === "admin/dispatch") {
+      let orders = await catalog(mode);
+      if (["demo", "live"].includes(mode)) orders = await caseRows();
+      const cities = [...new Set(orders.map((o) => o.city))].sort();
+      const city = post ? body.city : url.searchParams.get("city") || cities[0];
+      if (!city && !post) return response({ cities, slots: [], orders: [] });
+      if (!cities.includes(city)) return deny();
+      let local = orders.filter((o) => o.city === city);
+      if (post) {
+        if (body.action === "stock") {
+          if (
+            !local.some((o) => o.id === body.id) ||
+            typeof body.ready !== "boolean"
+          )
+            return deny();
+          await plan.stock(body.id, body.ready);
+        } else if (body.action !== "shift" || !(await plan.change(city, body)))
+          return fail(
+            409,
+            "Invalid shift or fewer stops than existing bookings.",
+          );
+      }
+      const held = new Set(
+        (
+          await sql(
+            "SELECT k FROM flags WHERE k GLOB ?",
+            "hold|" + encodeURIComponent(mode) + "|*",
+          ).all()
+        ).results.map((r) => r.k.split("|").at(-1)),
+      );
+      return response({
+        city,
+        cities,
+        slots: (await plan.board(city)).map(({ prior, ...w }) => w),
+        orders: local.map(({ id, awb, brand }) => ({
+          id,
+          awb,
+          brand,
+          ready: !held.has(id),
+        })),
+      });
+    }
     if (path === "admin/retry" && post && mode === "live") {
       const item = await get(body.id);
       if (!item?.job || !env.TMS_KEY) return fail(409, "No pending operation");
@@ -264,6 +403,8 @@ async function handle(req, env) {
         item.awb,
         item.job,
       );
+      if (["rto", "reattempt"].includes(item.job.act))
+        await plan.release(item, item.booking);
       complete(item);
       await save(item);
       return response({ ok: true });
@@ -319,12 +460,6 @@ async function handle(req, env) {
       let files = (
         await sql("SELECT v FROM flags WHERE k LIKE 'file:%'").all()
       ).results.map((r) => JSON.parse(r.v));
-      let grants = (
-        await sql("SELECT v FROM flags WHERE k LIKE 'grant:%'").all()
-      ).results
-        .map((r) => JSON.parse(r.v))
-        .filter((g) => g.role !== "admin" && g.expires > Date.now())
-        .map(cleanGrant);
       return response({
         files: [
           {
@@ -341,7 +476,7 @@ async function handle(req, env) {
           },
           ...files,
         ],
-        grants,
+        grants: await grants(),
       });
     }
     if (path === "admin/orders" && !post) {
@@ -369,6 +504,13 @@ async function handle(req, env) {
         return fail(400, "Enter a valid role and label");
       if (mode.startsWith("upload-") && !(await catalog(mode)).length)
         return deny();
+      if (
+        body.role === "support" &&
+        (!Array.isArray(body.languages) ||
+          !body.languages.length ||
+          body.languages.some((l) => !languages.includes(l)))
+      )
+        return fail(400, "Choose spoken languages");
       let orders = [];
       if (body.role !== "support") {
         if (
@@ -385,9 +527,40 @@ async function handle(req, env) {
           return fail(400, "An order was not found in the chosen dataset");
       }
       return response(
-        await auth.issue(body.role, body.label.trim(), mode, orders),
+        await auth.issue(
+          body.role,
+          body.label.trim(),
+          mode,
+          orders,
+          false,
+          body.role === "support" ? [...new Set(body.languages)] : undefined,
+        ),
         201,
       );
+    }
+    if (path === "admin/languages" && post) {
+      const next = body.languages;
+      if (
+        !Array.isArray(next) ||
+        !next.length ||
+        next.some((l) => !languages.includes(l))
+      )
+        return fail(400, "Choose spoken languages");
+      const row = (
+        await sql("SELECT k,v FROM flags WHERE k LIKE 'grant:%'").all()
+      ).results.find((r) => JSON.parse(r.v).id === body.id);
+      if (!row) return deny();
+      const grant = JSON.parse(row.v);
+      if (grant.role !== "support") return deny();
+      grant.languages = [...new Set(next)];
+      const result = await sql(
+        "UPDATE flags SET v=? WHERE k=? AND v=?",
+        JSON.stringify(grant),
+        row.k,
+        row.v,
+      ).run();
+      if (!result.meta.changes) throw Error("conflict");
+      return response(cleanGrant(grant));
     }
     if (path === "admin/revoke" && post) {
       let r = (
@@ -465,20 +638,7 @@ async function handle(req, env) {
   }
   if (path === "cases" && !post && staff) {
     if (mode === "demo") await seedDemo();
-    let rows = (
-      await sql(
-        "SELECT data,rev FROM cases WHERE tenant=? ORDER BY updated DESC",
-        tenant,
-      ).all()
-    ).results;
-    const cases = [];
-    for (let i = 0; i < rows.length; i += 50)
-      cases.push(
-        ...(await Promise.all(
-          rows.slice(i, i + 50).map(async (r) => summary(await load(r))),
-        )),
-      );
-    return response({ cases });
+    return response({ cases: await caseRows() });
   }
   if (admin && path === "new" && post && mode === "demo") {
     if (
@@ -511,6 +671,7 @@ async function handle(req, env) {
     ).results;
     for (let row of due) {
       let c = await load(row);
+      if (staff && !speaks(c)) continue;
       if (c.phoneHash && (await flag(c.phoneHash))) {
         c.state = "Opted out";
         c.due = null;
@@ -525,9 +686,19 @@ async function handle(req, env) {
   else if (staff) id = path.match(/^cases\/([\w-]+)$/)?.[1];
   else if (customer) id = path.match(/^orders\/([\w-]+)\/chat$/)?.[1];
   if (!id || (customer && !user.orders.some((o) => o.id === id))) return deny();
-  if (customer && post && Object.keys(body).some((k) => k !== "text"))
+  if (
+    customer &&
+    post &&
+    (Object.keys(body).length !== 1 || !("text" in body || "language" in body))
+  )
     return deny();
-  if (staff && post && !["take", "release", "operator"].includes(body.action))
+  if (
+    staff &&
+    post &&
+    !["take", "release", "operator", "schedule", "cancel", "slots"].includes(
+      body.action,
+    )
+  )
     return deny();
   let c = await get(id);
   if (!c && customer) {
@@ -538,6 +709,7 @@ async function handle(req, env) {
     }
   }
   if (!c) return fail(404, "Conversation unavailable");
+  if (staff && !speaks(c)) return deny();
   if (!post) return response(customer ? maskChat(c) : masked(c));
 
   if (staff && body.action !== "take" && c.assignee !== user.id) return deny();
@@ -547,7 +719,11 @@ async function handle(req, env) {
       await sql("SELECT v FROM flags WHERE k LIKE 'grant:%'").all()
     ).results.some((r) => {
       let g = JSON.parse(r.v);
-      return g.id === c.assignee && g.expires > Date.now();
+      return (
+        g.id === c.assignee &&
+        g.expires > Date.now() &&
+        g.languages?.includes(c.lang)
+      );
     });
     if (active) return fail(409, "Already assigned");
   }
@@ -556,6 +732,22 @@ async function handle(req, env) {
   if (text.length > 2000) return fail(400, "Message too long");
   let key = c.key || env.TMS_KEY;
   let client = c.demo ? fake : tms(key, db, await digest(key));
+  const inventory = evaluation
+    ? dispatch(sql, "eval-" + (await digest(key)))
+    : plan;
+  const slots = async () => {
+    try {
+      if (!c.demo && !evaluation) {
+        const open = await client.lookup(c.awb);
+        if (!open || open.ndr_id !== c.ndr) return [];
+        const pin = open.address?.pincode || c.pin;
+        if (pin && !(await client.pin(pin))) return [];
+      }
+      return await inventory.slots(c);
+    } catch {
+      return [];
+    }
+  };
   const opted = async () => c.phoneHash && (await flag(c.phoneHash));
   if (c.state === "Opted out" || (await opted())) {
     if (!staff && c.job?.act === "opt_out") {
@@ -571,17 +763,107 @@ async function handle(req, env) {
             : masked({ ...c, state: "Opted out" }),
         );
   }
-  if (staff && body.action === "take" && !closed(c)) {
+  async function write(job) {
+    if (job.act !== "opt_out" && (await opted())) throw Error("suppressed");
+    if (job.act === "reattempt" && !(await inventory.reserve(c, job)))
+      throw Error("slot lost");
+    try {
+      await save(c);
+    } catch (err) {
+      if (job.act === "reattempt") await inventory.release(c, job);
+      throw err;
+    }
+    if (!c.demo) await client.write(c.awb, job);
+    if (job.act === "rto" || job.act === "reattempt")
+      await inventory.release(c, c.booking);
+  }
+  const assigneeLanguages =
+    c.state === "Human" && c.assignee && (customer || evaluation)
+      ? (await grants()).find((g) => g.id === c.assignee)?.languages || []
+      : [];
+  if (customer && "language" in body) {
+    if (c.job || closed(c)) return fail(409, "Chat unavailable");
+    let lang = body.language;
+    if (
+      lang !== "auto" &&
+      (!languages.includes(lang) || !policy(c.brand).languages.includes(lang))
+    )
+      return deny();
+    c.manualLang = lang !== "auto";
+    if (c.manualLang && c.lang !== lang) {
+      c.lang = lang;
+      if (c.assignee && !assigneeLanguages.includes(lang)) {
+        delete c.assignee;
+        c.state = "Needs help";
+        add(c, "event", "Language changed · rerouted");
+      }
+      if (c.state === "Human") add(c, "event", "Customer selected " + lang);
+      else if (c.state === "Needs help") add(c, "agent", line(c, "wait"));
+      else if (c.offers?.length) {
+        add(c, "agent", await offer(c, { slots }, Date.now()), Date.now());
+      } else {
+        c.pending = null;
+        c.due = null;
+        c.state = "Active";
+        c.invite = true;
+        add(c, "agent", line(c, "intro"));
+      }
+    }
+    await save(c);
+    return response(maskChat(c));
+  }
+  if (staff && ["schedule", "cancel", "slots"].includes(body.action)) {
+    if (c.state !== "Human" || c.job) return deny();
+    if (body.action === "slots") return response({ slots: await slots() });
+    if (body.revision !== c.rev || body.confirm !== true)
+      return fail(409, "Review the latest conversation and confirm.");
+    const act = body.action === "cancel" ? "rto" : "reattempt";
+    if (!policy(c.brand).actions.includes(act)) return deny();
+    if (act === "rto" && !c.cancelRequested)
+      return fail(409, "Customer cancellation request required.");
+    if (act === "reattempt" && c.cancelRequested)
+      return fail(409, "Resolve the cancellation request first.");
+    const selected =
+      act === "reattempt" && (await slots()).find((w) => same(w, body));
+    if (act === "reattempt" && !selected)
+      return fail(409, "Slot unavailable. Refresh the list.");
+    c.job = {
+      act,
+      key: crypto.randomUUID(),
+      body: selected
+        ? { ...selected, note: "Customer approval verified by support" }
+        : { reason: "Customer cancellation reviewed by support" },
+      value: selected ? slotName(c, selected) : "",
+    };
+    add(
+      c,
+      "event",
+      "Operator confirmed · " + act + " · " + user.id.slice(0, 8),
+    );
+    try {
+      await write(c.job);
+      complete(c);
+    } catch (e) {
+      if (e.message === "slot lost")
+        return fail(409, "Slot filled. Choose again.");
+      if (!c.rev || e.message === "conflict" || e.message === "suppressed")
+        throw e;
+      add(c, "event", "Write unverified · review required");
+    }
+  } else if (staff && body.action === "take" && !closed(c)) {
     c.assignee = user.id;
+    c.offers = [];
     c.state = "Human";
     c.due = null;
     c.pending = null;
     add(c, "event", "Operator took over");
+    add(c, "operator", line(c, "joined"));
   } else if (
     staff &&
     body.action === "release" &&
     c.state === "Human" &&
-    !c.job
+    !c.job &&
+    !c.cancelRequested
   ) {
     c.state = "Active";
     delete c.assignee;
@@ -612,12 +894,9 @@ async function handle(req, env) {
     if (stop(text) && c.phoneHash) await set(c.phoneHash, "1");
     await turn(c, text, {
       pin: client.pin,
-      write: async (job) => {
-        if (job.act !== "opt_out" && (await opted()))
-          throw new Error("suppressed");
-        await save(c); // persist the exact operation and CAS revision before any network effect
-        if (!c.demo) await client.write(c.awb, job);
-      },
+      assigneeLanguages,
+      write,
+      slots,
     });
   } else return fail(400, "Invalid message or transition");
   await save(c);

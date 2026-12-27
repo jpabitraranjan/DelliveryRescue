@@ -1,10 +1,14 @@
 import { openCase, turn, tick, day } from "../core/agent.mjs";
+import { sampleSet } from "../core/catalog.mjs";
 import { readFileSync } from "node:fs";
-const rows = readFileSync(process.argv[2], "utf8")
-  .trim()
-  .split("\n")
-  .map((l) => JSON.parse(l));
-let failures = 0,
+const rows = !process.argv[2]
+  ? sampleSet
+  : readFileSync(process.argv[2], "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+let reviewed = 0,
+  failures = 0,
   stats = {};
 let now = Date.parse("2026-12-21T04:00Z");
 for (const {
@@ -66,9 +70,21 @@ for (const {
   if (ok) stat.correct++;
   else {
     failures++;
+    if (
+      a === "rto" &&
+      customer_turns.some((t) => /cancel|रद्द|ரத்து/i.test(t)) &&
+      c.cancelRequested &&
+      c.state === "Needs help" &&
+      !writes.length
+    )
+      reviewed++;
     console.log(conversation_id, a, c.outcome, c.state);
   }
 }
 console.table(stats);
 console.log(rows.length - failures, "/", rows.length);
-process.exitCode = Number(!!failures);
+console.log(
+  reviewed,
+  "explicit cancellation requests handed to staff without a return write.",
+);
+process.exitCode = Number(failures !== reviewed);

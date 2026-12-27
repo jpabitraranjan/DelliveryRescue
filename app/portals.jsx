@@ -19,6 +19,7 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
+import { Dashboard, Profiles, Dispatch, names } from "./operations";
 import Customer from "./customer";
 const roles = {
   order: "Find order",
@@ -107,7 +108,18 @@ export function Gate({ Desk }) {
   if (user) {
     const props = { user, api, exit };
     if (user.role === "support") return <Desk {...props} />;
-    if (user.role === "admin") return <Admin {...props} />;
+    if (user.role === "admin")
+      return (
+        <Admin
+          {...props}
+          launch={async (g) => {
+            let { code } = await api("admin/profile", { id: g.id });
+            let next = await request("login", { kind: g.role, code });
+            await api("logout", {});
+            setUser(next);
+          }}
+        />
+      );
     return <Orders {...props} />;
   }
   const team = ["support", "admin"].includes(kind);
@@ -314,9 +326,11 @@ function Orders({ api, user, exit }) {
     </>
   );
 }
-function Admin({ api, exit }) {
+function Admin({ api, exit, launch }) {
+  const [tab, switchTab] = useState("Overview"),
+    [spoken, setSpoken] = useState([]);
   const [data, set] = useState({ files: [], grants: [] }),
-    [mode, select] = useState("pilot"),
+    [mode, select] = useState("demo"),
     [orders, list] = useState([]),
     [q, search] = useState(""),
     [awbs, check] = useState([]),
@@ -326,7 +340,10 @@ function Admin({ api, exit }) {
     [issued, reveal] = useState(null),
     [busy, wait] = useState(false),
     [copied, copy] = useState(false);
-  const call = (path, d) => api(path + "?mode=" + mode, d);
+  const call = (path, d) => {
+    let [route, extra] = path.split("&");
+    return api(route + "?mode=" + mode + (extra ? "&" + extra : ""), d);
+  };
   async function refresh() {
     set(await api("admin/overview"));
   }
@@ -401,251 +418,351 @@ function Admin({ api, exit }) {
     <>
       <Bar title="Administration" logout={exit} />
       <main className="admin">
-        <h1>Datasets & access</h1>
+        <div className="ophead">
+          <h1>Operations</h1>
+          {tab !== "Demo people" && (
+            <select
+              aria-label="Dataset"
+              value={mode}
+              onChange={(e) => select(e.target.value)}
+            >
+              {files.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="optabs">
+          {["Overview", "Dispatch", "Demo people", "Data & access"].map((t) => (
+            <button
+              key={t}
+              className={t === tab ? "selected" : ""}
+              onClick={() => {
+                switchTab(t);
+                fail("");
+                show("");
+              }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
         {error && <p role="alert">{error}</p>}
         {result && <p className="notice">{result}</p>}
-        <div className="adminGrid">
-          <div>
-            <article>
-              <h2>Datasets</h2>
-              {data.files.map((d) => (
-                <div className="fileRow" key={d.id}>
-                  <span className="stat blue">
-                    {d.kind === "orders" ? <Package /> : <MessagesSquare />}
-                  </span>
-                  <div>
-                    <b>{d.name}</b>
-                    <small>
-                      {d.count.toLocaleString("en-IN")}{" "}
-                      {d.kind === "orders" ? "orders" : "conversations"}
-                    </small>
+        {tab === "Overview" ? (
+          <Dashboard call={call} key={mode} />
+        ) : tab === "Dispatch" ? (
+          <Dispatch call={call} key={mode} />
+        ) : tab === "Demo people" ? (
+          <Profiles grants={data.grants} open={(g) => run(() => launch(g))} />
+        ) : (
+          <div className="adminGrid">
+            <div>
+              <article>
+                <h2>Datasets</h2>
+                {data.files.map((d) => (
+                  <div className="fileRow" key={d.id}>
+                    <span className="stat blue">
+                      {d.kind === "orders" ? <Package /> : <MessagesSquare />}
+                    </span>
+                    <div>
+                      <b>{d.name}</b>
+                      <small>
+                        {d.count.toLocaleString("en-IN")}{" "}
+                        {d.kind === "orders" ? "orders" : "conversations"}
+                      </small>
+                    </div>
+                    <div className="spacer" />
+                    {d.kind === "samples" ? (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            let a = Object.values(
+                              await api("admin/replay", { id: d.id }),
+                            );
+                            show(
+                              a.reduce((t, x) => t + x.passed, 0) +
+                                " / " +
+                                d.count +
+                                " sample outcomes matched in offline replay." +
+                                (d.id === "samples"
+                                  ? " The original labels include 15 cancellations now reserved for staff review."
+                                  : ""),
+                            );
+                          })
+                        }
+                      >
+                        Run eval
+                      </button>
+                    ) : (
+                      <button disabled={busy} onClick={() => select(d.id)}>
+                        {d.id === mode ? "Selected" : "Select"}
+                      </button>
+                    )}
                   </div>
-                  <div className="spacer" />
-                  {d.kind === "samples" ? (
+                ))}
+                <form className="fileForm" onSubmit={upload}>
+                  <label>
+                    Import orders or sample conversations
+                    <input
+                      name="file"
+                      type="file"
+                      required
+                      accept=".json,.jsonl,.ndjson"
+                    />
+                  </label>
+                  <button disabled={busy} className="outline">
+                    <Upload />
+                    Import dataset
+                  </button>
+                </form>
+              </article>
+              <article>
+                <h2>Active access</h2>
+                {!data.grants.length && <p>No access codes issued.</p>}
+                {data.grants.map((g) => (
+                  <div key={g.id} className="fileRow">
+                    <div>
+                      <b>{g.label}</b>
+                      <small>
+                        {g.role} · {files.find((f) => f.id === g.source)?.name}{" "}
+                        {g.role === "support" &&
+                          (g.languages?.map((l) => names[l]).join(" / ") ||
+                            " · Reissue with languages")}
+                      </small>
+                      {g.role === "support" && (
+                        <details>
+                          <summary>Languages</summary>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const languages = new FormData(e.target).getAll(
+                                "lang",
+                              );
+                              run(async () => {
+                                await api("admin/languages", {
+                                  id: g.id,
+                                  languages,
+                                });
+                                await refresh();
+                              });
+                            }}
+                          >
+                            {Object.entries(names).map(([l, n]) => (
+                              <label key={l}>
+                                <input
+                                  type="checkbox"
+                                  name="lang"
+                                  value={l}
+                                  defaultChecked={g.languages?.includes(l)}
+                                />
+                                {n}
+                              </label>
+                            ))}
+                            <button type="submit">Save languages</button>
+                          </form>
+                        </details>
+                      )}
+                    </div>
+                    <div className="spacer" />
                     <button
-                      disabled={busy}
                       onClick={() =>
                         run(async () => {
-                          let a = Object.values(
-                            await api("admin/replay", { id: d.id }),
-                          );
-                          show(
-                            a.reduce((t, x) => t + x.passed, 0) +
-                              " / " +
-                              d.count +
-                              " sample outcomes matched in offline replay.",
-                          );
+                          await api("admin/revoke", { id: g.id });
+                          await refresh();
+                          if (issued?.id === g.id) reveal(null);
                         })
                       }
                     >
-                      Run eval
+                      Revoke
                     </button>
-                  ) : (
-                    <button disabled={busy} onClick={() => select(d.id)}>
-                      {d.id === mode ? "Selected" : "Select"}
-                    </button>
-                  )}
-                </div>
-              ))}
-              <form className="fileForm" onSubmit={upload}>
-                <label>
-                  Import orders or sample conversations
-                  <input
-                    name="file"
-                    type="file"
-                    required
-                    accept=".json,.jsonl,.ndjson"
-                  />
-                </label>
-                <button disabled={busy} className="outline">
-                  <Upload />
-                  Import dataset
-                </button>
-              </form>
-            </article>
-            <article>
-              <h2>Active access</h2>
-              {!data.grants.length && <p>No access codes issued.</p>}
-              {data.grants.map((g) => (
-                <div key={g.id} className="fileRow">
-                  <div>
-                    <b>{g.label}</b>
-                    <small>
-                      {g.role} · {files.find((f) => f.id === g.source)?.name}
-                    </small>
                   </div>
-                  <div className="spacer" />
+                ))}
+              </article>
+            </div>
+            <article>
+              <h2>Issue access</h2>
+              <form
+                className="grant"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const label = new FormData(e.target).get("label");
+                  run(async () => {
+                    let g = await call("admin/grants", {
+                      label,
+                      role,
+                      awbs,
+                      languages: spoken,
+                    });
+                    reveal({ ...g, orders: awbs });
+                    copy(false);
+                    await refresh();
+                  });
+                }}
+              >
+                <label>
+                  Dataset
+                  <select value={mode} onChange={(e) => select(e.target.value)}>
+                    {files.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {mode === "live" && (
                   <button
+                    type="button"
+                    disabled={busy}
+                    className="outline"
                     onClick={() =>
                       run(async () => {
-                        await api("admin/revoke", { id: g.id });
-                        await refresh();
-                        if (issued?.id === g.id) reveal(null);
+                        let page;
+                        do {
+                          page = await call("sync", {});
+                          show("Syncing page " + page.page);
+                        } while (page.next);
+                        list((await call("admin/orders")).orders);
+                        show("Sync complete");
                       })
                     }
                   >
-                    Revoke
+                    <RefreshCw />
+                    Sync TMS
                   </button>
-                </div>
-              ))}
-            </article>
-          </div>
-          <article>
-            <h2>Issue access</h2>
-            <form
-              className="grant"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const label = new FormData(e.target).get("label");
-                run(async () => {
-                  let g = await call("admin/grants", { label, role, awbs });
-                  reveal({ ...g, orders: awbs });
-                  copy(false);
-                  await refresh();
-                });
-              }}
-            >
-              <label>
-                Dataset
-                <select value={mode} onChange={(e) => select(e.target.value)}>
-                  {files.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {mode === "live" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="outline"
-                  onClick={() =>
-                    run(async () => {
-                      let page;
-                      do {
-                        page = await call("sync", {});
-                        show("Syncing page " + page.page);
-                      } while (page.next);
-                      list((await call("admin/orders")).orders);
-                      show("Sync complete");
-                    })
-                  }
-                >
-                  <RefreshCw />
-                  Sync TMS
-                </button>
-              )}
-              <label>
-                Access type
-                <select
-                  value={role}
-                  onChange={(e) => {
-                    pick(e.target.value);
-                    check([]);
-                  }}
-                >
-                  <option value="order">One order</option>
-                  <option value="customer">Customer account</option>
-                  <option value="support">Support staff</option>
-                </select>
-              </label>
-              <label>
-                Label
-                <input
-                  name="label"
-                  maxLength={60}
-                  required
-                  placeholder="Name for this access grant"
-                />
-              </label>
-              {role !== "support" ? (
-                <div>
-                  <div className="search">
-                    <Search />
-                    <input
-                      placeholder="Search by ID or brand"
-                      value={q}
-                      onChange={(e) => search(e.target.value)}
-                    />
+                )}
+                <label>
+                  Access type
+                  <select
+                    value={role}
+                    onChange={(e) => {
+                      pick(e.target.value);
+                      check([]);
+                    }}
+                  >
+                    <option value="order">One order</option>
+                    <option value="customer">Customer account</option>
+                    <option value="support">Support staff</option>
+                  </select>
+                </label>
+                <label>
+                  Label
+                  <input
+                    name="label"
+                    maxLength={60}
+                    required
+                    placeholder="Name for this access grant"
+                  />
+                </label>
+                {role !== "support" ? (
+                  <div>
+                    <div className="search">
+                      <Search />
+                      <input
+                        placeholder="Search by ID or brand"
+                        value={q}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                    </div>
+                    <small>
+                      {matches.length} matches · {awbs.length} selected
+                    </small>
+                    <div className="orderPick">
+                      {matches.slice(0, 100).map((o) => (
+                        <label key={o.awb}>
+                          <input
+                            type={role === "order" ? "radio" : "checkbox"}
+                            name="row"
+                            checked={awbs.includes(o.awb)}
+                            onChange={(e) =>
+                              check(
+                                role === "order"
+                                  ? [o.awb]
+                                  : e.target.checked
+                                    ? [...awbs, o.awb]
+                                    : awbs.filter((v) => v !== o.awb),
+                              )
+                            }
+                          />
+                          <span>
+                            {o.awb}
+                            <small>
+                              {o.brand} {o.lang} ·{" "}
+                              {o.reason?.replaceAll("_", " ").toLowerCase()}
+                            </small>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
-                  <small>
-                    {matches.length} matches · {awbs.length} selected
-                  </small>
-                  <div className="orderPick">
-                    {matches.slice(0, 100).map((o) => (
-                      <label key={o.awb}>
+                ) : (
+                  <fieldset className="spoken">
+                    <legend>Spoken languages</legend>
+                    {Object.entries(names).map(([l, n]) => (
+                      <label key={l}>
                         <input
-                          type={role === "order" ? "radio" : "checkbox"}
-                          name="row"
-                          checked={awbs.includes(o.awb)}
+                          type="checkbox"
+                          checked={spoken.includes(l)}
                           onChange={(e) =>
-                            check(
-                              role === "order"
-                                ? [o.awb]
-                                : e.target.checked
-                                  ? [...awbs, o.awb]
-                                  : awbs.filter((v) => v !== o.awb),
+                            setSpoken(
+                              e.target.checked
+                                ? [...spoken, l]
+                                : spoken.filter((v) => v !== l),
                             )
                           }
                         />
-                        <span>
-                          {o.awb}
-                          <small>
-                            {o.brand} {o.lang} ·{" "}
-                            {o.reason?.replaceAll("_", " ").toLowerCase()}
-                          </small>
-                        </span>
+                        {n}
                       </label>
                     ))}
+                    <small>Only chats in these languages are visible.</small>
+                  </fieldset>
+                )}
+                <button
+                  className="primary"
+                  disabled={
+                    busy || (role === "support" ? !spoken.length : !awbs.length)
+                  }
+                >
+                  <KeyRound />
+                  Create private code
+                </button>
+              </form>
+              {issued && (
+                <div className="overlay">
+                  <div className="dialog">
+                    <h2>
+                      {issued.label} · {issued.role}
+                    </h2>
+                    <small>
+                      Copy this code now. It expires after 30 days and cannot be
+                      displayed again.
+                    </small>
+                    {issued.role === "order" && <b>{issued.orders[0]}</b>}
+                    <code>{issued.token}</code>
+                    <button
+                      className="primary"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(issued.token);
+                          copy(true);
+                        } catch {
+                          copy(false);
+                        }
+                      }}
+                    >
+                      {copied ? <Check /> : <Copy />}
+                      {copied ? "Copied" : "Copy code"}
+                    </button>
+                    <button onClick={() => reveal(null)}>Done</button>
                   </div>
                 </div>
-              ) : (
-                <small>
-                  Restricted to chats and analytics in this dataset. Staff can
-                  take over conversations.
-                </small>
               )}
-              <button
-                className="primary"
-                disabled={busy || (role !== "support" && !awbs.length)}
-              >
-                <KeyRound />
-                Create private code
-              </button>
-            </form>
-            {issued && (
-              <div className="overlay">
-                <div className="dialog">
-                  <h2>
-                    {issued.label} · {issued.role}
-                  </h2>
-                  <small>
-                    Copy this code now. It expires after 30 days and cannot be
-                    displayed again.
-                  </small>
-                  {issued.role === "order" && <b>{issued.orders[0]}</b>}
-                  <code>{issued.token}</code>
-                  <button
-                    className="primary"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(issued.token);
-                        copy(true);
-                      } catch {
-                        copy(false);
-                      }
-                    }}
-                  >
-                    {copied ? <Check /> : <Copy />}
-                    {copied ? "Copied" : "Copy code"}
-                  </button>
-                  <button onClick={() => reveal(null)}>Done</button>
-                </div>
-              </div>
-            )}
-          </article>
-        </div>
+            </article>
+          </div>
+        )}
       </main>
     </>
   );

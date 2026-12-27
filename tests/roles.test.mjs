@@ -37,7 +37,7 @@ const admin = await login("admin", env.ADMIN_TOKEN);
 const mint = (role, awbs = [], mode = "pilot") =>
   req(
     "admin/grants?mode=" + mode,
-    { label: "testing", role, awbs },
+    { label: "testing", role, awbs, languages: ["en", "hi", "ta", "hinglish"] },
     admin,
     201,
   );
@@ -116,8 +116,9 @@ test("2,000 event catalogue, 300 sample replays and isolated imports", async () 
   let scores = await req("admin/replay", { id: "samples" }, admin);
   assert.equal(
     Object.values(scores).reduce((a, b) => a + b.passed, 0),
-    300,
+    285,
   );
+  assert.deepEqual(scores.rto, { passed: 11, total: 26 }); // 15 explicit cancellations now require staff review.
   const record = {
     awb: a,
     ndr_id: "N01",

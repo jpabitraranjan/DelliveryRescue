@@ -9,12 +9,14 @@ Run the test suite and the replay command in the README. Replay fixes the clock 
 | Schedule | 97 / 97 |
 | Address | 55 / 55 |
 | Prepaid | 31 / 31 |
-| Return | 26 / 26 |
+| Return | 11 / 26 |
 | No reply | 21 / 21 |
 | Close politely | 20 / 20 |
 | Redirect | 18 / 18 |
 | Decline unauthorised offer | 17 / 17 |
 | Opt out | 15 / 15 |
+
+The original labels match 285 of 300 outcomes. Fifteen explicit cancellations now require operator review. The suite independently checks all fifteen for a queued request and zero automatic writes. The CLI prints the raw score and returns an error on any unexplained mismatch.
 
 The HTTP service tests use SQLite and controlled transport errors. For live smoke tests, create fresh sandbox NDRs, pass the returned AWB and tenant key to the evaluation API, send the request and a separate confirmation, then GET the shipment to check the event timeline. Test STOP last because sandbox records can reuse a phone. Never commit datasets or keys.
 

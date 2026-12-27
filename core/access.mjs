@@ -16,12 +16,22 @@ export const response = (data, status = 200) =>
   });
 export const fail = (status, error) => response({ error }, status);
 export const deny = () => fail(403, "Access denied");
-export const cleanGrant = ({ role, label, id, expires, source }) => ({
+export const cleanGrant = ({
   role,
   label,
   id,
   expires,
   source,
+  languages,
+  profile,
+}) => ({
+  role,
+  label,
+  id,
+  expires,
+  source,
+  languages,
+  profile,
 });
 export function access(req, env, sql, flag, set) {
   const bearer = req.headers
@@ -44,11 +54,29 @@ export function access(req, env, sql, flag, set) {
       if (g?.expires > Date.now() && (!g.owner || owner)) return { ...g, sk };
     }
   }
-  async function issue(role, label, source, orders = [], owner = false) {
+  async function issue(
+    role,
+    label,
+    source,
+    orders = [],
+    owner = false,
+    languages,
+    profile,
+  ) {
     const token = random(),
       id = crypto.randomUUID(),
       expires = Date.now() + (role === "admin" ? 8 * 3600 : 30 * 86400) * 1000;
-    let g = { id, role, source, orders, label, expires, owner };
+    let g = {
+      id,
+      role,
+      source,
+      orders,
+      label,
+      expires,
+      owner,
+      languages,
+      profile,
+    };
     const hash = await digest(token);
     await set("grant:" + hash, JSON.stringify(g));
     return { token, ...cleanGrant(g) };

@@ -1,4 +1,4 @@
-# Rescue Desk v2
+# Rescue Desk v3
 
 The application separates order access, customer accounts, support work and administration. All roles are checked by the API on every request. The hosted edition uses React, Vinext and D1. The standalone edition includes the compiled browser bundle, Node.js server and SQLite adapter. Both share the same application service and agent.
 
@@ -14,13 +14,25 @@ Select a dataset in administration. Issue separate private codes for support and
 
 The private deployment still requires site-level access before a visitor can enter an app code. Use the standalone edition on your own protected host to test across independent accounts. These controls have regression tests, not an independent security audit. Use synthetic data for the pilot.
 
+## Demo and dispatch
+
+Open Admin → Demo people in two tabs and choose Anaya in one and Maya in the other. The customer can open Wakefit and ask “when can you come?” Try “what about tomorrow?”, “second one” and “yes”. Rohan and Anil cover Hinglish. Kavya and Divya cover Tamil. Nitin has a Hindi cancellation request for Anil. Launching a profile signs that tab out of administration. Demo grants expire in 30 days or on revocation. Use Data & access to issue fresh credentials. Demo activity is persistent.
+
+Support sees a shared queue for its languages within the assigned dataset. New cancellation requests move to the top of the inbox with an alert on the next foreground refresh (every five seconds). There are no external alerts. A claim is exclusive. A language change reroutes a conversation if the current operator cannot speak that language. The first explicit cancellation pauses automation. Only the assigned agent can confirm a return to sender after review. This is the sandbox’s delivery cancellation action. The merchant order and refund systems are outside its scope. A refusal without a cancellation request can still follow the confirmed refusal flow. Manual scheduling requires takeover, a fresh window and operator attestation of customer consent. A new message invalidates the operator’s pending command.
+
+Admin → Overview refreshes every 20 seconds. Choose a dataset to see its metrics. Staff coverage counts valid grants, independent of online presence. Median resolution and rescue rate use started conversations. Waiting without coverage means no active grant supports the language.
+
+Admin → Dispatch controls parcel readiness and city shifts. These are modeled inputs because the sandbox lacks warehouse and driver roster APIs. One driver defaults to eight stops per window and five are protected for normal orders. The editable protected total is per shift, across all its drivers. An extra stop within the rescue pool is reserved for failures at least 24 hours old when there are two or more spare stops before reservations. It opens to everyone four hours before the shift. A booking must be more than 30 minutes before the shift starts. Each window is independent. No borrowing or rolling over regular capacity. Confirmations recheck readiness and reserve conditionally against the plan, existing reservations and conversation revision. A shift cannot be reduced below booked plus protected stops. Uncertain writes retain capacity for review. A crash between the reservation and durable job save can leave a conservative hold until the shift passes.
+
+Live sandbox chats additionally recheck the open NDR and available PIN with the TMS. Evaluation uses the NDR fetched at conversation creation and a separate local capacity pool per key. The checker cannot predict traffic, third-party bookings or route delays. Provision protected stops from a real dispatch forecast before a rollout. Local demo and pilot orders default to ready until placed on hold.
+
 ## Pilot and ingestion
 
 Pilot v1.1 includes a server-side projection of 2,000 historical NDR events with phone, customer name and street removed. Customer chat starts when an authorized customer opens an order. The 300 labelled sample conversations are separate offline evaluations. Run them in Administration. Demo cases contain simulated active chats. Only TMS sandbox cases can update the external TMS. Pilot and uploaded records simulate actions and PIN responses. Do not equate a provisional rescue with completed delivery.
 
 Use the admin upload control with extracted JSONL files or JSON arrays. The API accepts `POST /api/admin/datasets` with `Content-Type: application/json` and `Authorization: Bearer <admin session token>`. The body has name, kind (orders or samples) and rows (array of matching v1.1 objects). The UI converts JSONL to rows. Maximum 2,500 rows, 3 MB request and 1.85 MB encrypted value. Malformed and duplicate identifiers fail validation. Identical projected rows reuse the same import. Each imported dataset has its own namespace. Keep private records out of sample fixtures and use synthetic transcripts only.
 
-For standalone API use, POST /api/login with kind admin and code equal to ADMIN_TOKEN. Use the token from the response for authenticated routes. POST /api/admin/grants?mode=pilot with role (order, customer or support), label and awbs. Support needs no order IDs. POST /api/admin/revoke with the grant id. POST /api/logout ends a session. Local configuration comes from .env or server environment variables. Deployment secrets must never be included in the source.
+For standalone API use, POST /api/login with kind admin and code equal to ADMIN_TOKEN. Use the token from the response for authenticated routes. POST /api/admin/grants?mode=pilot with role (order, customer or support), label and awbs. Support requires a nonempty languages array containing any of en, hi, hinglish and ta. Re-enable existing support access under Data & access → Active access → Languages. POST /api/admin/revoke with the grant id. POST /api/logout ends a session. Local configuration comes from .env or server environment variables. Deployment secrets must never be included in the source.
 
 ## Integration
 
@@ -32,5 +44,4 @@ For automated judging, POST /api/eval/conversations with awb and tms_api_key, th
 
 ## Tests and scope
 
-Run `node --test tests/*.test.mjs` and `node tests/eval.mjs /path/to/sample_conversations.jsonl`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. No third-party AI provider receives the chat. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. There is no outbound voice gateway.
-# DelliveryRescue
+Run `node --test tests/*.test.mjs` and `node tests/eval.mjs`. The standalone frontend can be rebuilt with `npm install && npm run build`. See docs/discovery.md, docs/testing.md and docs/walkthrough.md. The agent uses a local character n-gram classifier, multilingual parsing and explicit confirmation. No third-party AI provider receives the chat. Ambiguous times are proposed as broad windows. The assumed local windows are 08–12, 12–17 and 17–21 IST. A bare 3 baje is interpreted as afternoon, subject to customer confirmation. Outside-window times need clarification. There is no outbound voice gateway.

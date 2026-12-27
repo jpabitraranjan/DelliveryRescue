@@ -1,6 +1,8 @@
 # Demo walkthrough
 
-1. Sign in as administrator. Select Pilot v1.1. Run the 300-conversation replay. Issue a support code and a customer account code for two or more orders, including a future delivery request.
+For a quick demo, use Admin → Demo people in two tabs. Pick Nitin and Anil to demonstrate the cancellation queue. For slot selection, use Anaya and Maya with Wakefit. Review reserved stops in Dispatch and the results in Overview.
+
+1. Sign in as administrator. Open Data & access. Select Pilot v1.1. Run the 300-conversation replay. Issue a support code and a customer account code for two or more orders, including a future delivery request.
 2. In a second tab sign in as the customer. Search for an order. Enter “parso 3 baje”. Reject the slot, enter a new allowed date alone, then try “ravivar” and “reviver sham”. The agent must reject Sunday without reusing an old date. Confirm a valid revised slot on a different active attempt.
 3. Open a second order and ask for a human twice. Open the support inbox with its separate code in a third tab. Check the repeated request filter, take over, reply, then resume. Send STOP as the customer and verify that the chat closes.
 4. Revoke the customer grant in the admin tab. Confirm its session can no longer fetch orders. Demonstrate importing an extracted JSONL file, check its count and issue a separate grant scoped to that dataset.

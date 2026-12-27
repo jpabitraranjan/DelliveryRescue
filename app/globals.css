@@ -1446,3 +1446,243 @@ p[role="alert"] {
     height: calc(100dvh - 130px);
   }
 }
+.chatlang {
+  margin-left: auto;
+  border: 1px solid #ffffff70;
+  border-radius: 9px;
+  padding: 7px 10px;
+  max-width: 40%;
+  font-size: 14px;
+}
+.chatlang option {
+  color: #18342d;
+}
+.thread > div,
+.bubble {
+  white-space: pre-line;
+}
+.assist,
+.choices,
+.commands,
+.ophead,
+.optabs,
+.opnote,
+.persona,
+.tally {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.assist {
+  background: #fff;
+  justify-content: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #dae3e1;
+}
+.assist button,
+.choices button {
+  color: #076655;
+  font-size: 13px;
+}
+.choices {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.choices button {
+  padding: 10px 14px;
+  border-radius: 20px;
+  background: white;
+  border: 1px solid #c6e0db;
+  text-align: left;
+}
+.commands {
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  color: var(--blue);
+}
+.commands select {
+  max-width: 100%;
+  font-size: 13px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.danger,
+.urgent,
+.heading .urgent {
+  color: #ae3227 !important;
+}
+.urgent {
+  background: #fff1ed !important;
+}
+p.danger {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.ophead,
+.opnote,
+.tally {
+  justify-content: space-between;
+}
+.ophead h1 {
+  margin: 0;
+}
+.admin .ophead select,
+.admin .opnote select {
+  width: auto;
+  max-width: 50%;
+  background: white;
+}
+.optabs {
+  gap: 22px;
+  border-bottom: 1px solid #d7dfe9;
+  margin: 18px 0 24px;
+  overflow: auto;
+}
+.optabs button {
+  padding: 10px 0 14px;
+  white-space: nowrap;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.optabs .selected {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.opnote {
+  font-size: 14px;
+  margin: 16px 0 22px;
+}
+.opnote button {
+  white-space: nowrap;
+}
+.bucket {
+  font-size: 14px;
+  margin-top: 16px;
+}
+.bucket .line {
+  justify-content: space-between;
+}
+.tally,
+.persona {
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eff1f5;
+}
+.tally:last-child,
+.persona:last-child {
+  border: 0;
+}
+.tally small,
+.persona small,
+.shift small {
+  display: block;
+}
+.spoken {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 15px;
+  gap: 12px;
+}
+.admin .spoken label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.spoken small {
+  grid-column: 1/-1;
+}
+.shiftTable {
+  overflow: auto;
+  margin-top: 20px;
+}
+.shift {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr 1fr 1fr 1fr 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  min-width: 620px;
+}
+.shift.header {
+  color: var(--muted);
+  font-size: 13px;
+}
+.admin .shift input[type="number"] {
+  padding: 7px 10px;
+  width: 78px;
+}
+.parcelQuery {
+  margin: 16px 0 8px;
+}
+@media (max-width: 700px) {
+  .chathead {
+    padding: 12px;
+    gap: 8px;
+  }
+  .chathead span {
+    font-size: 11px;
+  }
+  .chatlang {
+    padding: 6px;
+  }
+  .optabs {
+    gap: 14px;
+  }
+  .optabs button {
+    font-size: 12px;
+  }
+  .admin .ophead h1 {
+    font-size: 23px;
+  }
+  .heading {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .commands select {
+    max-width: 190px;
+  }
+  .tally button {
+    font-size: 12px;
+  }
+  .admin article {
+    padding: 16px;
+  }
+  .assist button {
+    font-size: 12px;
+  }
+  .heading button.urgent {
+    display: flex;
+  }
+}
+.fileRow summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-size: 13px;
+  padding-top: 4px;
+}
+.fileRow details form {
+  padding: 10px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.admin .fileRow details label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.inlineChoices {
+  flex-direction: row;
+}
+.inlineChoices button {
+  min-width: 84px;
+}
